@@ -1418,7 +1418,38 @@ function deleteDocInternal(id){
   toast('Document deleted')
 }
 function deleteDoc(id){requestDeleteDoc(id)}
-function renderDocLists(){if(typeof repairDuplicateDocSerials==='function')repairDuplicateDocSerials();const qs=($('quoteSearch')?.value||'').toLowerCase(),ps=($('piSearch')?.value||'').toLowerCase(),show=$('showReplaced')?.checked;const q=state.docs.filter(d=>d.type==='Q'&&(show||!d.replacedBy)&&[d.serial,d.customer?.name,d.poRef].join(' ').toLowerCase().includes(qs));const p=state.docs.filter(d=>d.type==='PI'&&[d.serial,d.customer?.name,d.poRef].join(' ').toLowerCase().includes(ps));$('quoteList').innerHTML=docTable(q,true);$('piList').innerHTML=docTable(p,false)}
+function renderDocLists(){
+  if(typeof repairDuplicateDocSerials==='function')repairDuplicateDocSerials();
+  const qs=($('quoteSearch')?.value||'').toLowerCase().trim(),
+        ps=($('piSearch')?.value||'').toLowerCase().trim(),
+        show=$('showReplaced')?.checked;
+
+  const q=state.docs.filter(d=>{
+    if(d.type!=='Q')return false;
+    if(!show&&d.replacedBy)return false;
+    if(!qs)return true;
+    const generatedPI=state.docs.find(x=>x.type==='PI'&&(x.sourceQuoteId===d.id||(x.sourceQuoteSerial===d.serial&&(!x.customer?.name||String(x.customer.name).trim().toLowerCase()===String(d.customer?.name).trim().toLowerCase()))));
+    const linkedSOs=(state.salesOrders||[]).filter(s=>s.quotationSerial===d.serial||(generatedPI&&(s.sourcePIId===generatedPI.id||s.sourcePISerial===generatedPI.serial)));
+    const soNos=linkedSOs.map(s=>`${s.soNo||''} ${s.customerRef||''} ${s.invoiceNo||''}`).join(' ');
+    const lineText=(d.lines||[]).map(l=>`${l.desc||''} ${l.size||''} ${l.material||''} ${l.itemId||''}`).join(' ');
+    const searchable=[d.serial,d.customer?.name,d.customer?.phone,d.poRef,d.customerRef,generatedPI?.serial,soNos,lineText].filter(Boolean).join(' ').toLowerCase();
+    return searchable.includes(qs);
+  });
+
+  const p=state.docs.filter(d=>{
+    if(d.type!=='PI')return false;
+    if(!ps)return true;
+    const source=d.sourceQuoteId?state.docs.find(x=>x.id===d.sourceQuoteId):null;
+    const linkedSOs=(state.salesOrders||[]).filter(s=>s.sourcePIId===d.id||s.sourcePISerial===d.serial);
+    const soNos=linkedSOs.map(s=>`${s.soNo||''} ${s.customerRef||''} ${s.invoiceNo||''}`).join(' ');
+    const lineText=(d.lines||[]).map(l=>`${l.desc||''} ${l.size||''} ${l.material||''} ${l.itemId||''}`).join(' ');
+    const searchable=[d.serial,d.sourceQuoteSerial,source?.serial,d.customer?.name,d.customer?.phone,d.poRef,d.customerRef,soNos,lineText].filter(Boolean).join(' ').toLowerCase();
+    return searchable.includes(ps);
+  });
+
+  $('quoteList').innerHTML=docTable(q,true);
+  $('piList').innerHTML=docTable(p,false);
+}
 function docTable(arr,isQ){
   if(!arr.length)return '<div class="empty">No documents found.</div>';
   return `<table class="table"><thead><tr><th>Document</th><th>Customer</th><th>PO / Ref</th><th>Mode</th><th>Total</th><th>Status / Link</th><th>Actions</th></tr></thead><tbody>${arr.map(d=>{

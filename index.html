@@ -25,8 +25,15 @@
 <body>
   <div id="loginScreen" class="login-screen">
     <div class="login-box">
-      <h2>SoftCreation Login | V 1.1.30</h2>
-      <div class="hint">Quotation activity will be recorded under the signed-in user.</div>
+      <div class="login-box-header">
+        <div class="login-box-brand">
+          <h2>SoftCreation Login <span class="login-ver-badge">v1.1.30</span></h2>
+          <div class="hint">Quotation activity will be recorded under the signed-in user.</div>
+        </div>
+        <button id="loginThemeToggle" class="login-theme-toggle" type="button" onclick="toggleAppTheme()" aria-label="Toggle theme mode" title="Toggle theme mode">
+          <span id="loginThemeIcon" class="login-theme-icon">🌙</span>
+        </button>
+      </div>
       <div class="field"><label>Username</label><input id="loginUser" type="text" value="" autocomplete="username"
           autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Enter username">
       </div>

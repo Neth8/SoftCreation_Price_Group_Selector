@@ -338,12 +338,17 @@
   }
 
   async function jbrLoadV1055(productKey,force=false){
-    if(!force && jbrCloudCacheV1055.has(productKey))return jbrCloudCacheV1055.get(productKey);
+    const cleanKey=String(productKey||'').trim();
+    if(!cleanKey)return [];
+    if(!force && jbrCloudCacheV1055.has(cleanKey))return jbrCloudCacheV1055.get(cleanKey);
     const rows=await jbrFetchV1055(
-      `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&product_key=eq.${encodeURIComponent(productKey)}&order=created_at.desc&select=*`
+      `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&product_key=eq.${encodeURIComponent(cleanKey)}&order=created_at.desc&select=*`
     );
-    const data=(rows||[]).map(jbrRowToUiV1055);
-    jbrCloudCacheV1055.set(productKey,data);
+    // Strict validation: ONLY accept rows whose product_key strictly matches cleanKey and is not empty
+    const data=(Array.isArray(rows)?rows:[])
+      .filter(r => r && r.product_key && String(r.product_key).trim() === cleanKey)
+      .map(jbrRowToUiV1055);
+    jbrCloudCacheV1055.set(cleanKey,data);
     return data;
   }
 
@@ -358,52 +363,30 @@
   }
   window.jbrCloudStatsV1055=jbrStatsV1055;
 
-  async function jbrMigrateLocalOnceV1055(g){
-    const key='jbr_db_migrated_v1055_'+btoa(unescape(encodeURIComponent(g.key))).replace(/=+$/,'');
-    if(localStorage.getItem(key)==='1')return;
-    let local={};
-    try{local=JSON.parse(localStorage.getItem(JBR_LOCAL_MIGRATION_KEY_V1055)||'{}')||{}}catch(_){}
-    const rows=Array.isArray(local[g.key])?local[g.key]:[];
-    if(!rows.length){localStorage.setItem(key,'1');return}
+  // Purge any orphan/corrupted JBR records with empty or invalid product keys from Supabase
+  async function jbrPurgeOrphanJbrsV1145(){
+    try{
+      const orphans=await jbrFetchV1055(`/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&or=(product_key.is.null,product_key.eq.,product_key.eq.null,product_key.eq.undefined)&select=id`);
+      if(Array.isArray(orphans)&&orphans.length){
+        for(const o of orphans){
+          if(o?.id){
+            await jbrFetchV1055(`/${JBR_TABLE_V1055}?id=eq.${encodeURIComponent(o.id)}`,{
+              method:'DELETE',
+              headers:{'Prefer':'return=minimal'}
+            });
+          }
+        }
+      }
+    }catch(_){}
+  }
 
-    const existing=await jbrLoadV1055(g.key,true);
-    const existingIds=new Set(existing.map(x=>x.id));
-    for(const x of rows){
-      if(!x?.id||existingIds.has(x.id))continue;
-      const payload={
-        id:String(x.id),
-        workspace:JBR_WORKSPACE_V1056,
-        product_key:g.key,
-        product_size:String(x.productSize||g.size||''),
-        material:String(x.material||g.material||''),
-        layout:String(x.layout||g.layout||''),
-        pcs_per_roll:Number(x.requestedPcsPerRoll||g.pcs||0),
-        unit:String(x.unit||g.unit||'Rolls'),
-        jbr_width_mm:Number(x.jbrWidth||0),
-        jbr_length_m:Number(x.jbrLengthM||0),
-        label_width_mm:Number(x.labelWidth||0),
-        label_height_mm:Number(x.labelHeight||0),
-        gap_mm:Number(x.gap||0),
-        pitch_mm:Number(x.pitch||0),
-        lanes:Number(x.lanes||0),
-        labels_per_lane:Number(x.labelsPerLane||0),
-        theoretical_labels:Number(x.theoreticalLabels||0),
-        theoretical_rolls:Number(x.theoreticalRolls||0),
-        actual_cut_rolls:Number(x.actualCutRolls||0),
-        process_status:String(x.status||'Not Die Cut'),
-        note:String(x.note||''),
-        created_by_username:String(x.createdByUser||''),
-        created_by_display:String(x.createdBy||''),
-        created_at:x.createdAt||new Date().toISOString()
-      };
-      await jbrFetchV1055(`/${JBR_TABLE_V1055}`,{
-        method:'POST',
-        headers:{'Content-Type':'application/json','Prefer':'return=minimal'},
-        body:JSON.stringify(payload)
-      });
-    }
-    jbrCloudCacheV1055.delete(g.key);
-    localStorage.setItem(key,'1');
+  async function jbrMigrateLocalOnceV1055(g){
+    // Legacy migration permanently disabled to prevent unverified local storage JBRs
+    // from injecting rogue or phantom records into the cloud database.
+    try{
+      localStorage.removeItem(JBR_LOCAL_MIGRATION_KEY_V1055);
+    }catch(_){}
+    return;
   }
 
   function ensureJbrModalV1055(){
@@ -982,6 +965,7 @@
       };
       try{savePackingV81=window.savePackingV81}catch(_){}
     }
+    setTimeout(jbrPurgeOrphanJbrsV1145, 1500);
   }
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installJbrInV1055,{once:true});

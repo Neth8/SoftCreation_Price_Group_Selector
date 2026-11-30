@@ -2965,7 +2965,7 @@ function getAppTheme(){
   return (
     document.documentElement
       .getAttribute('data-theme') ||
-    'light'
+    (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   );
 
 }
@@ -2973,38 +2973,43 @@ function getAppTheme(){
 
 function updateThemeToggle(){
 
+  const dark =
+    getAppTheme() === 'dark';
+
   const btn =
     document.getElementById(
       'themeToggle'
     );
 
-  if(!btn){
-    return;
+  if(btn){
+    btn.setAttribute(
+      'aria-pressed',
+      dark ? 'true' : 'false'
+    );
+
+    btn.setAttribute(
+      'aria-label',
+      dark
+        ? 'Switch to light mode'
+        : 'Switch to dark mode'
+    );
+
+    btn.title =
+      dark
+        ? 'Switch to light mode'
+        : 'Switch to dark mode';
   }
 
-
-  const dark =
-    getAppTheme() === 'dark';
-
-
-  btn.setAttribute(
-    'aria-pressed',
-    dark ? 'true' : 'false'
-  );
-
-
-  btn.setAttribute(
-    'aria-label',
-    dark
-      ? 'Switch to light mode'
-      : 'Switch to dark mode'
-  );
-
-
-  btn.title =
-    dark
-      ? 'Switch to light mode'
-      : 'Switch to dark mode';
+  const loginToggle = document.getElementById('loginThemeToggle');
+  const loginIcon = document.getElementById('loginThemeIcon');
+  if(loginToggle){
+    loginToggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    loginToggle.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+    loginToggle.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+  }
+  if(loginIcon){
+    loginIcon.textContent = dark ? '☀' : '🌙';
+  }
 
 }
 

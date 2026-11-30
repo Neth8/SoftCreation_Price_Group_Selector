@@ -13,25 +13,105 @@
   const KEY = 'softcreation_theme_v1';
 
   try{
+    const saved = localStorage.getItem(KEY);
+    let theme = 'light';
+    if (saved === 'dark' || saved === 'light') {
+      theme = saved;
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      theme = 'dark';
+    } else {
+      theme = 'light';
+    }
 
-    const saved =
-      localStorage.getItem(KEY);
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.style.colorScheme = theme;
 
-    const theme =
-      saved === 'dark'
-        ? 'dark'
-        : 'light';
-
-    document.documentElement
-      .setAttribute(
-        'data-theme',
-        theme
-      );
-
-    document.documentElement.style.colorScheme =
-      theme;
-
+    // Listen to device system theme changes in real time if no manual override is saved
+    if (window.matchMedia) {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      const handleSystemTheme = function(e) {
+        try {
+          if (!localStorage.getItem(KEY)) {
+            const sysTheme = e.matches ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', sysTheme);
+            document.documentElement.style.colorScheme = sysTheme;
+            if (typeof updateThemeToggle === 'function') {
+              updateThemeToggle();
+            } else {
+              const icon = document.getElementById('loginThemeIcon');
+              if (icon) icon.textContent = sysTheme === 'dark' ? '☀' : '🌙';
+            }
+          }
+        } catch(_) {}
+      };
+      if (mql.addEventListener) {
+        mql.addEventListener('change', handleSystemTheme);
+      } else if (mql.addListener) {
+        mql.addListener(handleSystemTheme);
+      }
+    }
   }catch(e){}
+
+  // Android Large-Screen & WebView Typing Repaint Guard for Login Screen
+  (function initAndroidLoginTypingGuard() {
+    function refreshLoginThemeIcon() {
+      try {
+        const icon = document.getElementById('loginThemeIcon');
+        if (icon) {
+          const isDark = (document.documentElement.getAttribute('data-theme') || 'light') === 'dark';
+          icon.textContent = isDark ? '☀' : '🌙';
+        }
+      } catch(_) {}
+    }
+
+    function setupLoginTypingGuard() {
+      refreshLoginThemeIcon();
+
+      const userInp = document.getElementById('loginUser');
+      const passInp = document.getElementById('loginPass');
+
+      [userInp, passInp].forEach(function(el) {
+        if (!el || el.__scTypingGuardReady) return;
+        el.__scTypingGuardReady = true;
+
+        function forceRepaint() {
+          // Force layout geometry recalculation
+          void el.offsetHeight;
+          void el.offsetWidth;
+          // Toggle zero-impact text-shadow to force Chromium Blink compositor
+          // to mark the input's raster tile dirty and repaint typed characters immediately
+          const cur = el.style.textShadow;
+          el.style.textShadow = (!cur || cur === 'none') ? '0 0 0.001px transparent' : '';
+        }
+
+        const events = ['input', 'beforeinput', 'compositionstart', 'compositionupdate', 'compositionend', 'keyup', 'change', 'focus'];
+        events.forEach(function(evt) {
+          el.addEventListener(evt, forceRepaint, { passive: true });
+        });
+      });
+
+      if (userInp && !userInp.__scEnterBound) {
+        userInp.__scEnterBound = true;
+        userInp.addEventListener('keydown', function(e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (passInp && !passInp.value) {
+              passInp.focus();
+            } else if (typeof window.loginUser === 'function') {
+              window.loginUser();
+            }
+          }
+        });
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', setupLoginTypingGuard);
+    } else {
+      setupLoginTypingGuard();
+    }
+    window.addEventListener('load', setupLoginTypingGuard);
+  })();
 
   // Global prevention of mouse wheel altering input values or dropdowns across the whole system
   (function initGlobalWheelProtection() {

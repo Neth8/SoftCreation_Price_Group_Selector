@@ -623,8 +623,9 @@ window.miRenderFiltered=function(searchId){
 
   if(q)list=list.filter(inv=>[
     inv.invoiceNo,inv.customerName,inv.customerPhone,inv.customerEmail,inv.erpCustomerId,
-    inv.erpCustomerCode,inv.erpRef,inv.supplierBill,...(inv.items||[]).flatMap(i=>[i.code,i.desc])
-  ].join(' ').toLowerCase().includes(q));
+    inv.erpCustomerCode,inv.erpRef,inv.supplierBill,inv.customerRef,inv.sourceRef,
+    inv.soNo,inv.piNo,inv.quotationNo,...(inv.items||[]).flatMap(i=>[i.code,i.desc])
+  ].filter(Boolean).join(' ').toLowerCase().includes(q));
   const host=mi$(searchId+'List');
   if(host)host.innerHTML=miTableHTML(list,q);
 }
@@ -1148,18 +1149,70 @@ function miSourceLines(doc){
   const source=Array.isArray(doc.lines)?doc.lines:[];
   return source.filter(l=>l&&typeof l==='object'&&l.use!==false&&l.selected!==false);
 }
+
+let miOrdexaCustomerOrders = [];
+let miOrdexaFetchSeq = 0;
+
+async function miFetchOrdexaOrdersForCustomer(id, name) {
+  const currentSeq = ++miOrdexaFetchSeq;
+  miOrdexaCustomerOrders = [];
+  if (!id && !name) return;
+  try {
+    let filter = '';
+    const cleanId = String(id || '').replace(/^erp_customer_/, '').trim();
+    const cleanName = String(name || '').trim();
+    if (cleanId && cleanName) {
+      filter = `or=(customer_id.eq.${encodeURIComponent(cleanId)},customer_name.ilike.*${encodeURIComponent(cleanName)}*)`;
+    } else if (cleanId) {
+      filter = `customer_id=eq.${encodeURIComponent(cleanId)}`;
+    } else if (cleanName) {
+      filter = `customer_name=ilike.*${encodeURIComponent(cleanName)}*`;
+    }
+    if (!filter) return;
+    const orders = await miFetch(`/ordexa_orders?${filter}&order=created_at.desc&limit=30&select=*`);
+    if (currentSeq !== miOrdexaFetchSeq) return;
+    if (Array.isArray(orders) && orders.length) {
+      const orderIds = orders.map(o => o.id).filter(Boolean);
+      let lines = [];
+      if (orderIds.length) {
+        try {
+          lines = await miFetch(`/ordexa_order_lines?order_id=in.(${orderIds.map(encodeURIComponent).join(',')})&select=*`) || [];
+        } catch (_) {}
+      }
+      if (currentSeq !== miOrdexaFetchSeq) return;
+      const linesByOrder = new Map();
+      (Array.isArray(lines) ? lines : []).forEach(l => {
+        const oid = String(l.order_id || '');
+        if (!linesByOrder.has(oid)) linesByOrder.set(oid, []);
+        linesByOrder.get(oid).push(l);
+      });
+      miOrdexaCustomerOrders = orders.map(o => ({
+        kind: 'Ordexa Direct Order',
+        group: 'ordexa',
+        no: o.order_no || o.id,
+        date: o.created_at || '',
+        lines: linesByOrder.get(String(o.id)) || [],
+        id: o.id,
+        doc: o
+      }));
+      miRenderCustomerDocs(false);
+    }
+  } catch (err) {
+    console.warn('Failed to load Ordexa direct orders:', err);
+  }
+}
+
 function miGetCustomerDocs(){
   const id=String(mi$('miErpCustomerId')?.value||'').trim(),name=String(mi$('miCustomerName')?.value||'').trim();
   if(!id&&!name)return [];
   const quotes=(state.docs||[]).filter(d=>['Q','PI'].includes(d.type)&&(typeof visibleToCurrent!=='function'||visibleToCurrent(d))&&miCustomerDocMatches(d,id,name)).map(d=>({kind:d.type==='PI'?'Pro Forma Invoice':'Quotation',group:d.type==='PI'?'pi':'quote',no:d.serial||'',date:d.date||'',lines:miSourceLines(d),id:d.id,doc:d}));
   const orders=(state.salesOrders||[]).filter(d=>(typeof soVisible91!=='function'||soVisible91(d))&&miCustomerDocMatches(d,id,name)).map(d=>({kind:'Sales Order',group:'so',no:d.soNo||d.serial||'',date:d.date||d.createdAt||'',lines:miSourceLines(d),id:d.id,doc:d}));
-  return [...quotes,...orders].sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,150);
+  return [...quotes,...orders,...miOrdexaCustomerOrders].sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,180);
 }
 function miSourceItem(line){
-  // Quotation/PI and SO entries save the item description in `desc` and the
-  // identifying size/material/pack attributes in separate fields.
+  // Quotation/PI, SO and Ordexa direct order entries save item attributes
   const first=(...vals)=>vals.find(v=>typeof v==='string'&&v.trim())?.trim()||'';
-  const base=first(line.desc,line.description,line.itemName,line.productName,line.product_name,line.item_description,line.item?.description,line.item?.name,line.name,line.title,line.product,line.label);
+  const base=first(line.desc,line.description,line.itemName,line.productName,line.product_name,line.item_description,line.item?.description,line.item?.name,line.item_name,line.name,line.title,line.product,line.label);
   const size=first(line.size,line.sizeLabel,line.size_label);
   const material=first(line.material,line.materialName);
   const layout=first(line.layout);
@@ -1169,16 +1222,34 @@ function miSourceItem(line){
   // Avoid losing distinguishing attributes when the base is a generic label.
   const name=base?[base,...details.filter(v=>!base.toLowerCase().includes(v.toLowerCase()))].join(' • '):details.join(' • ');
   const num=(...values)=>{for(const x of values){if(x!==undefined&&x!==null&&x!==''){const n=Number(x);if(Number.isFinite(n))return n;}}return 0;};
-  return {code:first(line.code,line.sku,line.itemCode,line.item_code,line.productCode,line.product_code,line.item?.code),desc:name||'Unnamed source item',qty:Math.max(0,num(line.qty,line.quantity,line.requestedQty,1))||1,unitPrice:Math.max(0,num(line.price,line.unitPrice,line.unit_price,line.sellingPrice,line.rate)),unit:pack};
+  
+  let price = Math.max(0,num(line.price,line.unitPrice,line.unit_price,line.sellingPrice,line.rate));
+  const itemCode = first(line.code,line.sku,line.itemCode,line.item_code,line.productCode,line.product_code,line.item_id,line.item?.code);
+  if (!price && (state.items || []).length) {
+    const matched = state.items.find(it => (itemCode && it.code === itemCode) || (name && it.name && it.name.trim().toLowerCase() === name.trim().toLowerCase()));
+    if (matched && Number(matched.price || matched.sellingPrice) > 0) {
+      price = Number(matched.price || matched.sellingPrice);
+    }
+  }
+
+  return {code:itemCode,desc:name||'Unnamed source item',qty:Math.max(0,num(line.qty,line.quantity,line.requestedQty,line.requested_qty,1))||1,unitPrice:price,unit:pack};
 }
-window.miRenderCustomerDocs=function(){
+window.miRenderCustomerDocs=function(triggerFetch=true){
   const host=mi$('miCustomerDocuments');if(!host)return;
+  const id=String(mi$('miErpCustomerId')?.value||'').trim();
+  const name=String(mi$('miCustomerName')?.value||'').trim();
+  if(!id&&!name){host.innerHTML='<div class="mi-muted">Select a customer to view related documents.</div>';miOrdexaCustomerOrders=[];return;}
+  if(triggerFetch){miFetchOrdexaOrdersForCustomer(id,name);}
   const docs=miGetCustomerDocs();
-  if(!mi$('miErpCustomerId')?.value&&!mi$('miCustomerName')?.value){host.innerHTML='<div class="mi-muted">Select a customer to view related documents.</div>';return;}
-  const categories=[{key:'quote',title:'Quotations'},{key:'pi',title:'Pro Forma Invoices'},{key:'so',title:'Sales Orders'}];
+  const categories=[
+    {key:'quote',title:'Quotations'},
+    {key:'pi',title:'Pro Forma Invoices'},
+    {key:'so',title:'Sales Orders (SPGS)'},
+    {key:'ordexa',title:'📱 Ordexa Direct Orders'}
+  ];
   const sections=categories.map(cat=>{
     const subset=docs.map((d,index)=>({d,index})).filter(x=>x.d.group===cat.key);
-    return `<section class="mi-source-group"><h4>${cat.title} <small>(${subset.length})</small></h4>${subset.length?subset.map(({d,index})=>`<details class="mi-source-document"><summary><b>${miEsc(d.no||'-')}</b> <small>${miEsc(String(d.date).slice(0,10))} · ${d.lines.length} line(s)</small></summary><div class="mi-source-lines">${d.lines.map((l,j)=>{const item=miSourceItem(l);return `<div class="mi-source-line"><span><b>${miEsc(item.desc)}</b>${item.code?' <small>('+miEsc(item.code)+')</small>':''}<br>Qty ${miEsc(item.qty)} · Rs. ${miMoney(item.unitPrice)}</span><button type="button" class="btn ghost sm" onclick="miCopySourceLine(${index},${j})">Add to invoice</button></div>`;}).join('')||'<span class="mi-muted">No saved lines.</span>'}</div></details>`).join(''):'<div class="mi-muted">No matching documents in this category.</div>'}</section>`;
+    return `<section class="mi-source-group"><h4>${cat.title} <small>(${subset.length})</small></h4>${subset.length?subset.map(({d,index})=>`<details class="mi-source-document"><summary><b>${miEsc(d.no||'-')}</b> <small>${miEsc(String(d.date).slice(0,10))} · ${d.lines.length} line(s)${d.group==='ordexa'?' · Direct Ordexa':''}</small></summary><div class="mi-source-lines">${d.lines.map((l,j)=>{const item=miSourceItem(l);return `<div class="mi-source-line"><span><b>${miEsc(item.desc)}</b>${item.code?' <small>('+miEsc(item.code)+')</small>':''}<br>Qty ${miEsc(item.qty)} · Rs. ${miMoney(item.unitPrice)}</span><button type="button" class="btn ghost sm" onclick="miCopySourceLine(${index},${j})">Add to invoice</button></div>`;}).join('')||'<span class="mi-muted">No saved lines.</span>'}</div></details>`).join(''):'<div class="mi-muted">No matching documents in this category.</div>'}</section>`;
   });
   host.innerHTML='<h4>Customer Documents <small>('+docs.length+' available) — expand a document to copy items</small></h4><div class="mi-source-columns">'+sections.join('')+'</div>';
 };
@@ -1191,7 +1262,7 @@ window.miCopySourceLine=function(docIndex,lineIndex){
   const rows=[...document.querySelectorAll('#miItems .mi-item-row')];
   if(rows.length===1&&!rows[0].querySelector('.mi-it-desc')?.value.trim()&&!rows[0].querySelector('.mi-it-code')?.value.trim())rows[0].remove();
   miAddItem(item,true);
-  toast('Item copied. Verify description, quantity and price before saving.');
+  toast(`Item copied from ${entry.kind||'document'}. Verify description, quantity and price before saving.`);
 };
 
 /* ---------------- ERP customer autocomplete ---------------- */
