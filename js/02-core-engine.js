@@ -2116,7 +2116,8 @@ function renderDevices(){
         <div><span>Base Price:</span> <b>LKR ${money(d.price)}</b></div>
       </div>
       <div class="actions" style="margin-top:auto;padding-top:10px">
-        <button class="btn ghost sm" type="button" onclick="openDeviceModal('${d.id}')">Edit</button>
+        <button class="btn primary sm" type="button" onclick="openMasterPriceViewModal('device','${esc(d.id)}')">View</button>
+        <button class="btn ghost sm" type="button" onclick="openDeviceModal('${esc(d.id)}')">Edit</button>
       </div>
     </div>`;
   }).join(''):'<div class="empty" style="grid-column:1/-1">No devices added.</div>';
@@ -2207,11 +2208,170 @@ function renderProducts(){
       </div>
       <div class="small" style="margin-top:6px;color:#64748b">Categories: ${(p.categoryIds||[]).map(id=>esc(state.priceCategories.find(c=>c.id===id)?.name||'')).join(', ')||'All'}</div>
       <div class="actions" style="margin-top:auto;padding-top:10px">
-        <button class="btn ghost sm" type="button" onclick="openProductModal('${p.id}')">Edit</button>
+        <button class="btn primary sm" type="button" onclick="openMasterPriceViewModal('product','${esc(p.id)}')">View</button>
+        <button class="btn ghost sm" type="button" onclick="openProductModal('${esc(p.id)}')">Edit</button>
       </div>
     </div>`;
   }).join(''):'<div class="empty" style="grid-column:1/-1">No ribbon or paper roll items.</div>';
 }
+function ensureMasterPriceViewModal(){
+  if($('masterPriceViewModal'))return;
+  document.body.insertAdjacentHTML('beforeend',`
+    <div id="masterPriceViewModal" class="modal">
+      <div class="modal-card" style="max-width:780px">
+        <div class="modal-head">
+          <div>
+            <b id="masterPriceViewTitle">Item Pricings</b>
+            <div id="masterPriceViewMeta" class="small"></div>
+          </div>
+          <button class="closex" type="button" onclick="closeModal('masterPriceViewModal')">×</button>
+        </div>
+        <div id="masterPriceViewBody" class="modal-body"></div>
+      </div>
+    </div>
+  `);
+}
+window.openMasterPriceViewModal=function(kind,id){
+  ensureMasterPriceViewModal();
+  const isDevice=kind==='device';
+  const item=isDevice
+    ?(state.devices||[]).find(x=>x.id===id)
+    :(state.productItems||[]).find(x=>x.id===id);
+  if(!item)return toast('Item not found');
+
+  const isAdmin=currentUser?.role==='admin';
+  const vatRate=Number(state.settings?.pricing?.vat??18);
+  const exclVat=v=>Number(v||0)/(1+vatRate/100);
+  const calcCatPrice=c=>isDevice
+    ?(Number(item.cost)>0&&c?Number(item.cost)*categoryFactor(c):Number(item.price||0))
+    :productPrice(item,c);
+
+  const title=isDevice
+    ?`${item.name||'Device'}${item.model?' — '+item.model:''}`
+    :productLabel(item);
+  const typeBadge=isDevice
+    ?'Device'
+    :(item.type==='ribbon'?'Ribbon':'Paper Roll');
+  const metaParts=[
+    typeBadge,
+    isDevice?(item.brand?`Brand: ${item.brand}`:''):'',
+    item.supplier?`Supplier: ${item.supplier}`:'',
+    isDevice&&item.warranty?`Warranty: ${item.warranty}`:'',
+    isDevice&&item.stock!==undefined?`Stock: ${money(item.stock)} units`:''
+  ].filter(Boolean);
+
+  const allAllowedCats=(state.priceCategories||[]).filter(c=>
+    c&&c.active!==false&&(typeof userCategoryAllowed!=='function'||userCategoryAllowed(c.id))
+  );
+  const assignedIds=Array.isArray(item.categoryIds)?item.categoryIds.filter(Boolean):[];
+  const assignedCats=assignedIds.length
+    ?assignedIds.map(cid=>allAllowedCats.find(c=>c.id===cid)).filter(Boolean)
+    :allAllowedCats.filter(c=>(c.appliesTo||[]).includes(kind));
+  const assignedSet=new Set(assignedCats.map(c=>c.id));
+  const otherCats=allAllowedCats.filter(c=>!assignedSet.has(c.id)&&(c.appliesTo||[]).includes(kind));
+
+  const imgSrc=item.imageUrl||item.image||'';
+  const basePrice=Number(item.price||0);
+  const costVal=Number(item.cost||0);
+
+  const renderTierCard=(c,featured)=>{
+    const p=calcCatPrice(c);
+    const ex=exclVat(p);
+    const barColor=c.color||'#079c9f';
+    return `<div style="border:1.5px solid ${featured?'#079c9f':'#d5e4e6'};border-top:5px solid ${esc(barColor)};border-radius:12px;padding:11px 13px;background:var(--panel,#fff)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+        <b style="font-size:12.5px">${esc(c.name)}${c.approval?' 🔒':''}</b>
+        ${isAdmin?`<span class="small" style="opacity:.78">${Number(c.margin||0).toFixed(2)}%</span>`:''}
+      </div>
+      <div style="font-size:18px;font-weight:900;color:#087f83;margin-top:6px">LKR ${money(p)}</div>
+      <div class="small" style="opacity:.8">Excl. VAT (${vatRate}%): LKR ${money(ex)}</div>
+    </div>`;
+  };
+
+  const qtyRowsHtml=isDevice?[
+    ['1 – 5 Qty', Number(item.d1??0), devicePrice(item,1)],
+    ['6 – 10 Qty', Number(item.d2??5), devicePrice(item,6)],
+    ['11 – 20 Qty', Number(item.d3??10), devicePrice(item,11)],
+    ['21+ Qty', Number(item.d4??15), devicePrice(item,21)]
+  ].map(([lbl,disc,pr])=>`<tr>
+    <td><b>${lbl}</b></td>
+    <td>${disc}%</td>
+    <td><b>LKR ${money(pr)}</b></td>
+    <td>LKR ${money(exclVat(pr))}</td>
+  </tr>`).join(''):'';
+
+  const otherRowsHtml=otherCats.map(c=>{
+    const pr=calcCatPrice(c);
+    return `<tr>
+      <td><b>${esc(c.name)}</b>${c.approval?' 🔒':''}</td>
+      ${isAdmin?`<td>${Number(c.margin||0).toFixed(2)}%</td>`:''}
+      <td><b>LKR ${money(pr)}</b></td>
+      <td>LKR ${money(exclVat(pr))}</td>
+    </tr>`;
+  }).join('');
+
+  $('masterPriceViewTitle').textContent=title;
+  $('masterPriceViewMeta').textContent=metaParts.join(' • ');
+  $('masterPriceViewBody').innerHTML=`
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
+      ${imgSrc?`<img src="${esc(imgSrc)}" alt="${esc(title)}" style="width:76px;height:76px;object-fit:contain;border-radius:10px;border:1px solid #d5e4e6;background:#fff;padding:4px">`:''}
+      <div style="flex:1;min-width:220px;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
+        ${isAdmin?`<div style="padding:10px 12px;border-radius:10px;border:1px solid #d5e4e6;background:var(--bg-soft,#f8fbfb)">
+          <div class="small">Unit Cost</div>
+          <b style="font-size:16px">LKR ${money(costVal)}</b>
+        </div>`:''}
+        <div style="padding:10px 12px;border-radius:10px;border:1px solid #d5e4e6;background:var(--bg-soft,#f8fbfb)">
+          <div class="small">Base Sale Price (VAT Incl.)</div>
+          <b style="font-size:16px">LKR ${money(basePrice)}</b>
+          <div class="small">Excl. VAT: LKR ${money(exclVat(basePrice))}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section" style="margin-top:6px">${assignedIds.length?'Assigned Price Categories (Reseller / Branch / End Customer)':'Price Categories'}</div>
+    ${assignedCats.length
+      ?`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px">${assignedCats.map(c=>renderTierCard(c,true)).join('')}</div>`
+      :`<div class="notice" style="margin-top:8px">No permitted price category is assigned for this item. Base Sale Price: <b>LKR ${money(basePrice)}</b></div>`
+    }
+
+    ${otherCats.length?`
+      <div class="section" style="margin-top:16px">Other Active ${isDevice?'Device':'Ribbon / Paper'} Price Tiers</div>
+      <div style="overflow:auto;margin-top:8px">
+        <table class="table">
+          <thead><tr><th>Category</th>${isAdmin?'<th>Margin</th>':''}<th>Price (VAT Incl.)</th><th>Excl. VAT</th></tr></thead>
+          <tbody>${otherRowsHtml}</tbody>
+        </table>
+      </div>
+    `:''}
+
+    ${isDevice?`
+      <div class="section" style="margin-top:16px">Base Price Quantity Discounts</div>
+      <div style="overflow:auto;margin-top:8px">
+        <table class="table">
+          <thead><tr><th>Quantity Tier</th><th>Discount</th><th>Unit Price (VAT Incl.)</th><th>Excl. VAT</th></tr></thead>
+          <tbody>${qtyRowsHtml}</tbody>
+        </table>
+      </div>
+    `:''}
+
+    <div class="actions" style="margin-top:16px;justify-content:flex-end">
+      <button class="btn ghost sm" type="button" id="mpvCopyBtn">Copy Price List</button>
+      ${isAdmin||(isDevice?hasPerm('device_master'):hasPerm('product_master'))?`<button class="btn amber sm" type="button" onclick="closeModal('masterPriceViewModal');${isDevice?`openDeviceModal('${esc(item.id)}')`:`openProductModal('${esc(item.id)}')`}">Edit Item</button>`:''}
+      <button class="btn primary sm" type="button" onclick="closeModal('masterPriceViewModal')">Close</button>
+    </div>
+  `;
+
+  const copyBtn=$('mpvCopyBtn');
+  if(copyBtn){
+    copyBtn.onclick=()=>{
+      const lines=[title, ...assignedCats.map(c=>`${c.name}: LKR ${money(calcCatPrice(c))}`), ...otherCats.map(c=>`${c.name}: LKR ${money(calcCatPrice(c))}`)];
+      if(isDevice && !assignedCats.length)lines.push(`Base Price: LKR ${money(basePrice)}`);
+      const txt=lines.join('\n');
+      navigator.clipboard?.writeText(txt).then(()=>toast('Price list copied')).catch(()=>prompt('Copy prices:',txt));
+    };
+  }
+  $('masterPriceViewModal').classList.add('show');
+};
 function productTypeUI(){const ribbon=$('prodType').value==='ribbon';$('ribbonFields').style.display=ribbon?'grid':'none';$('paperFields').style.display=ribbon?'none':'grid'}
 function openProductModal(id=''){
   if(!protectedEdit(id?'edit product master':'add product master'))return;
@@ -2714,7 +2874,7 @@ renderDevices=function(){
   $('deviceList').innerHTML=arr.length?arr.map(d=>{
     const src=d.imageUrl||d.image||'';
     const cloud=!!(d.imageStorage==='supabase'||d.imageUrl);
-    return `<div class="device-card">${src?`<img class="device-master-image" loading="lazy" decoding="async" crossorigin="anonymous" src="${esc(src)}" alt="${esc(d.name||'Device')}">`:''}<b>${esc(d.name)}</b><div>${esc(d.brand||'')} ${esc(d.model||'')}</div><div class="small">Stock: ${money(d.stock)} • Base: LKR ${money(d.price)}</div>${cloud?`<div class="device-local-image-badge">CLOUD IMAGE</div>`:(d.image?`<div class="device-local-image-badge">LEGACY IMAGE</div>`:'')}<div class="actions"><button class="btn ghost sm" onclick="openDeviceModal('${d.id}')">Edit</button></div></div>`;
+    return `<div class="device-card">${src?`<img class="device-master-image" loading="lazy" decoding="async" crossorigin="anonymous" src="${esc(src)}" alt="${esc(d.name||'Device')}">`:''}<b>${esc(d.name)}</b><div>${esc(d.brand||'')} ${esc(d.model||'')}</div><div class="small">Stock: ${money(d.stock)} • Base: LKR ${money(d.price)}</div>${cloud?`<div class="device-local-image-badge">CLOUD IMAGE</div>`:(d.image?`<div class="device-local-image-badge">LEGACY IMAGE</div>`:'')}<div class="actions"><button class="btn primary sm" type="button" onclick="openMasterPriceViewModal('device','${esc(d.id)}')">View</button><button class="btn ghost sm" type="button" onclick="openDeviceModal('${esc(d.id)}')">Edit</button></div></div>`;
   }).join(''):'<div class="empty">No devices added.</div>';
 };
 
