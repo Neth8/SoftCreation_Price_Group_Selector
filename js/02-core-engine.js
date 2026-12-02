@@ -66,20 +66,20 @@ function showCustomerPriceSuggestion(){const box=$('customerPriceSuggestion'),c=
 function today(){return new Date().toISOString().slice(0,10)}
 function fmtDate(v){if(!v)return '';const d=new Date(v+'T00:00:00');return d.toLocaleDateString('en-GB',{day:'2-digit',month:'long',year:'numeric'})}
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2300)}
-function saveState(){localStorage.setItem(KEY,JSON.stringify(state));updateStats()}
+function saveState(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){console.warn('Local save skipped (storage quota):',e)}try{updateStats()}catch(e){}}
 function loadState(){
-  try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)state={...state,...s}}catch(e){}
+  try{const s=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('sc_qpi_v85_branch_portal_clean')||'null');if(s)state={...state,...s}}catch(e){}
   state.settings={...DEFAULT_SETTINGS,...(state.settings||{})};
   state.devices=state.devices||[];state.audit=state.audit||[];state.users=state.users||[];
   state.productItems=state.productItems||[];state.priceCategories=state.priceCategories||[];
   if(!state.priceCategories.length)state.priceCategories=LABEL_PRICING.tiers.map(t=>({id:t.id,name:t.name.replace('SPECIAL • ',''),margin:Number(((1-1/t.factor)*100).toFixed(4)),factor:t.factor,base:t.base||'full',active:true,approval:!!t.approval,appliesTo:['label','device','product']}));
   const savedMaterialRates=state.settings.pricing?.materialRates||{};
   state.settings.pricing={...DEFAULT_PRICING,...(state.settings.pricing||{}),materialRates:{...DEFAULT_PRICING.materialRates,...savedMaterialRates}};
-  // Legacy browser state compatibility: preserve an existing ELP HYBRID rate without reviving the old key.
-  if(Object.prototype.hasOwnProperty.call(state.settings.pricing.materialRates,'ELP HYBRID')){
+  // Legacy browser state compatibility: migrate any old DT TOP rate to ELP HYBRID without deleting ELP HYBRID.
+  if(Object.prototype.hasOwnProperty.call(state.settings.pricing.materialRates,'DT TOP')){
     const rates=state.settings.pricing.materialRates;
-    if(!Object.prototype.hasOwnProperty.call(savedMaterialRates,'ELP HYBRID')) rates['ELP HYBRID']=rates['ELP HYBRID'];
-    delete rates['ELP HYBRID'];
+    if(!Object.prototype.hasOwnProperty.call(savedMaterialRates,'ELP HYBRID')&&Number(rates['DT TOP'])>0) rates['ELP HYBRID']=rates['DT TOP'];
+    delete rates['DT TOP'];
   }
   for(const item of (state.items||[])){
     if(String(item.material||'').trim().toUpperCase()==='ELP HYBRID') item.material='ELP HYBRID';

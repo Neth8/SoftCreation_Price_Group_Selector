@@ -976,15 +976,28 @@ async function spgsStartProductionRealtime(){
             }
         });
 }
-  function spgsLocalPayload(){
+  function spgsLocalPayload(compact=false){
     const copy=JSON.parse(JSON.stringify(state));
     copy.users=(copy.users||[]).map(u=>{const x={...u};delete x.password;return x});
+    // Trim old audit logs in the localStorage mirror so local cache stays well under browser quota.
+    // Cloud state in Supabase still retains the complete audit history.
+    if(Array.isArray(copy.audit)&&copy.audit.length>150)copy.audit=copy.audit.slice(0,150);
+    if(compact){
+      copy.audit=[];
+      if(Array.isArray(copy.notifications)&&copy.notifications.length>50)copy.notifications=copy.notifications.slice(0,50);
+    }
     return copy;
   }
   function spgsWriteLocal(){
     try{
-      const raw=JSON.stringify(spgsLocalPayload());
-      SPGS_LOCAL_KEYS.forEach(k=>localStorage.setItem(k,raw));
+      // Store a single authoritative local copy instead of duplicating ~2.5MB across two keys.
+      try{if(SPGS_LOCAL_KEYS[1])localStorage.removeItem(SPGS_LOCAL_KEYS[1]);}catch(_){}
+      const primaryKey=SPGS_LOCAL_KEYS[0];
+      try{
+        localStorage.setItem(primaryKey,JSON.stringify(spgsLocalPayload(false)));
+      }catch(quotaErr){
+        localStorage.setItem(primaryKey,JSON.stringify(spgsLocalPayload(true)));
+      }
     }catch(e){console.warn('SPGS local save failed',e)}
   }
   function spgsFreshness(x){
@@ -1357,6 +1370,8 @@ spgsProductionJson=
       }
       if(currentUser?.username)await spgsLoadProductionSeen();
       refreshAll();
+      try{if(typeof calculateLabelPrice==='function')calculateLabelPrice()}catch(e){}
+      try{if(typeof bpCalculate==='function')bpCalculate()}catch(e){}
       try{applyUserAccess()}catch(e){}
       try{refreshBranchCustomerProfiles()}catch(e){}
       if(err){err.style.display='none';err.textContent=''}

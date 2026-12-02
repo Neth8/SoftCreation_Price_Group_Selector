@@ -484,7 +484,7 @@
                     </div><span class="hint">All prices include 18% VAT</span>
                   </div>
                   <div class="price-inputs">
-                    <div class="field"><label>Material</label><select id="calcMaterial">
+                    <div class="field"><label>Material</label><select id="calcMaterial" onchange="if(typeof calculateLabelPrice==='function')calculateLabelPrice()" oninput="if(typeof calculateLabelPrice==='function')calculateLabelPrice()">
                         <option>TT</option>
                         <option>ELP HYBRID</option>
                         <option>PVC</option>
@@ -492,13 +492,13 @@
                         <option>HIGHSTICK</option>
                       </select></div>
                     <div class="field"><label>Width (mm)</label><input id="calcWidth" type="number" min="0.01"
-                        step="0.01" value="38"></div>
+                        step="0.01" value="38" oninput="if(typeof calculateLabelPrice==='function')calculateLabelPrice()" onchange="if(typeof calculateLabelPrice==='function')calculateLabelPrice()"></div>
                     <div class="field"><label>Height (mm)</label><input id="calcHeight" type="number" min="0.01"
-                        step="0.01" value="25"></div>
-                    <div class="field"><label>Ups</label><input id="calcUps" type="number" min="1" step="1" value="1">
+                        step="0.01" value="25" oninput="if(typeof calculateLabelPrice==='function')calculateLabelPrice()" onchange="if(typeof calculateLabelPrice==='function')calculateLabelPrice()"></div>
+                    <div class="field"><label>Ups</label><input id="calcUps" type="number" min="1" step="1" value="1" oninput="if(typeof calculateLabelPrice==='function')calculateLabelPrice()" onchange="if(typeof calculateLabelPrice==='function')calculateLabelPrice()">
                     </div>
                     <div class="field"><label>Pieces / Roll</label><input id="calcPcs" type="number" min="1" step="1"
-                        value="1000"></div>
+                        value="1000" oninput="if(typeof calculateLabelPrice==='function')calculateLabelPrice()" onchange="if(typeof calculateLabelPrice==='function')calculateLabelPrice()"></div>
                   </div>
                   <div id="calcResults" class="price-results"></div>
                   <div class="master-actions">
