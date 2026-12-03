@@ -340,6 +340,7 @@
               ? `<b>${esc(g.grnNo)}</b><div class="${g.variance===0?'grn-ok':'grn-bad'}">Received ${money(g.receivedQty)} • Variance ${money(g.variance)}</div><div class="small">${esc(g.varianceStatus||'')}</div>${g.factoryReason?`<div class="small"><b>Factory:</b> ${esc(g.factoryReason)}</div>`:''}`
               : '<span class="tag amber">Awaiting Stores Count</span>'}</td>
             <td>
+              <button class="btn primary sm" type="button" onclick="openStoresGRNViewModal('${esc(d.id)}')">View</button>
               <button class="btn ghost sm" onclick="downloadDispatchPDFV81('${d.id}')">Dispatch PDF</button>
               ${!g
                 ? `<button class="btn primary sm" onclick="openReceiveDispatchV81('${d.id}')">Receive / Count</button>`

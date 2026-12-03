@@ -2871,6 +2871,11 @@
                   </div>
 
                   <div class="bp-so-footer-main-actions bp-so-history-row-v1030">
+                    ${(so.courierTrackingNo || so.trackingNo) ? `
+                      <button class="btn sm" type="button" style="background:#0f766e;color:#fff;border:none;font-weight:800" onclick="typeof openCityPakTrackingMapModal==='function'?openCityPakTrackingMapModal('${so.id}'):window.open('https://track.citypak.lk/track?tracking_number='+encodeURIComponent('${esc(so.courierTrackingNo||so.trackingNo||'')}'),'_blank')" title="Track Delivery & View Live Route Map">
+                        📍 Track &amp; Map
+                      </button>
+                    ` : ''}
                     <button class="btn primary sm" type="button" onclick="bpSoViewOrderV1030('${so.id}')">
                       View Order
                     </button>
@@ -3061,7 +3066,10 @@
         <div>
           <span>Courier Service</span>
           <b>${esc(so.courierName||'-')}</b>
-          ${so.courierTrackingNo ? `<small style="color:#0369a1;display:block">Waybill: <b>${esc(so.courierTrackingNo)}</b></small>` : ''}
+          ${(so.courierTrackingNo || so.trackingNo) ? `
+            <small style="color:#0369a1;display:block">Waybill: <b>${esc(so.courierTrackingNo || so.trackingNo)}</b></small>
+            <button class="btn sm" type="button" style="margin-top:5px;background:#0f766e;color:#fff;border:none;font-weight:800" onclick="typeof openCityPakTrackingMapModal==='function'&&openCityPakTrackingMapModal('${so.id}')">📍 Track &amp; Route Map</button>
+          ` : ''}
         </div>
 
         <div>

@@ -60,7 +60,7 @@
           cols[1].innerHTML=`<b>${esc(lead.r.size||'')} · ${esc(lead.r.material||'')}</b><div class="small">One physical dispatch across source jobs</div>`;
           cols[2].innerHTML=`<b>${money(total)} Rolls</b><div class="small">${(p.sharedBatchBoxes||p.boxes||[]).length} physical cartons • ${money(p.sharedBatchLoose??0)} loose<br>${esc(p.date||'')} • ${esc(p.carrier||'')}</div>`;
           cols[3].innerHTML=g?`<b>${esc(g.grnNo)}</b><div class="${Math.abs(Number(g.variance||0))<eps?'grn-ok':'grn-bad'}">Received ${money(g.receivedQty)} • Variance ${money(g.variance)}</div><div class="small">${esc(g.varianceStatus||'')}</div>${g.approvalStatus==='Rejected'?`<div class="small" style="color:#dc2626;font-weight:700">Reason: ${esc(g.rejectedReason||'')}</div>`:''}`:'<span class="tag amber">Awaiting Stores Count</span>';
-          cols[4].innerHTML=`<button class="btn ghost sm" onclick="downloadDispatchPDFV81('${esc(p.id)}')">Dispatch PDF</button> `+
+          cols[4].innerHTML=`<button class="btn primary sm" type="button" onclick="openStoresGRNViewModal('${esc(p.id)}')">View</button> <button class="btn ghost sm" onclick="downloadDispatchPDFV81('${esc(p.id)}')">Dispatch PDF</button> `+
             (!consistent?'<span class="tag amber">Source allocations mismatch — review before receiving</span>':
             !g?`<button class="btn primary sm" onclick="openReceiveDispatchV81('${esc(p.id)}')">Receive / Count</button>`:
             g.approvalStatus==='Pending Manager Approval'?(
@@ -258,6 +258,140 @@
       toast('Recount and correct your figures, then save to resubmit.');
     };
     window.reopenReceiveV8=window.reopenReceiveDispatchV64;
+
+    window.openStoresGRNViewModal=function(dispatchId){
+      const shared=lookupByDispatchId(dispatchId);
+      let r=null, d=null, g=null, group=null;
+      if(shared){
+        group=shared.group;
+        const lead=primary(group)||shared.entry;
+        r=lead?.r;
+        d=lead?.d;
+        g=recordedGRN(shared.key);
+      }else{
+        for(const req of (state.productionRequests||[])){
+          const found=(req.dispatches||[]).find(x=>String(x.id)===String(dispatchId));
+          if(found){r=req;d=found;break;}
+        }
+        if(d) g=(state.grns||[]).find(x=>String(x.dispatchId)===String(d.id));
+      }
+      if(!d||!r)return toast('Stores / GRN dispatch record not found.');
+
+      let modal=document.getElementById('storesGrnViewModal');
+      if(!modal){
+        modal=document.createElement('div');
+        modal.id='storesGrnViewModal';
+        modal.className='modal';
+        modal.innerHTML=`<div class="modal-card" style="max-width:780px">
+          <div class="modal-head">
+            <div><b id="storesGrnViewTitle">Stores / GRN Details</b><div class="small" id="storesGrnViewSub"></div></div>
+            <button class="closex" type="button" onclick="closeModal('storesGrnViewModal')">×</button>
+          </div>
+          <div class="modal-body" id="storesGrnViewBody"></div>
+        </div>`;
+        modal.addEventListener('click',e=>{if(e.target===modal)closeModal('storesGrnViewModal')});
+        document.body.appendChild(modal);
+      }
+
+      const isShared=Boolean(group&&group.length>1);
+      const boxes=isShared?(d.sharedBatchBoxes||d.boxes||[]):(d.boxes||[]);
+      const loose=isShared?Number(d.sharedBatchLoose??d.loose??0):Number(d.loose||0);
+      const totalLoaded=isShared?sharedTotal(group):Number(d.qty||0);
+      const customers=isShared
+        ?[...new Set(group.map(x=>x.r?.customerName).filter(Boolean))].join(', ')
+        :(r.customerName||'-');
+      const orderNos=isShared
+        ?group.map(x=>x.r?.orderNo).filter(Boolean).join(', ')
+        :(r.orderNo||'-');
+      const piSerials=isShared
+        ?[...new Set(group.map(x=>x.r?.piSerial).filter(Boolean))].join(', ')
+        :(r.piSerial||'-');
+
+      const titleEl=document.getElementById('storesGrnViewTitle');
+      const subEl=document.getElementById('storesGrnViewSub');
+      const bodyEl=document.getElementById('storesGrnViewBody');
+      if(titleEl)titleEl.textContent=`${d.dispatchNo||'Dispatch'}${g?.grnNo?' • '+g.grnNo:''}`;
+      if(subEl)subEl.textContent=`${isShared?'Shared Physical Batch • ':''}${customers} • ${r.size||''} ${r.material||''}`;
+
+      const varNum=g?Number(g.variance||0):0;
+      const varCls=Math.abs(varNum)<eps?'grn-ok':'grn-bad';
+      const canFinance=typeof window.scFinanceCostingPdfV60==='function'&&(currentUser?.role==='admin'||currentUser?.role==='manager'||hasPerm?.('finance'));
+
+      bodyEl.innerHTML=`
+        <div class="grid" style="margin-bottom:14px">
+          <div class="field"><label>Dispatch No</label><div style="font-weight:800;font-size:14px">${esc(d.dispatchNo||'-')}</div></div>
+          <div class="field"><label>Dispatch Date &amp; Carrier</label><div style="font-weight:700">${esc(d.date||'-')} • ${esc(d.carrier||'-')}</div></div>
+          <div class="field"><label>Production Order(s)</label><div style="font-weight:700">${esc(orderNos)}</div></div>
+          <div class="field"><label>Source PI</label><div style="font-weight:700">${esc(piSerials)}</div></div>
+          <div class="field full"><label>Customer</label><div style="font-weight:800">${esc(customers)}</div></div>
+          <div class="field full"><label>Item Specification</label><div style="font-weight:700">${esc(r.size||'-')} • ${esc(r.material||'-')} • ${esc(r.layout||'-')}${r.pcs?` • ${money(r.pcs)} pcs/roll`:''}</div></div>
+          <div class="field"><label>Factory Released By</label><div>${esc(d.by||d.byUser||'-')}</div></div>
+          <div class="field"><label>Factory Loading Total</label><div style="font-weight:800;color:#087f83">${money(totalLoaded)} Rolls (${boxes.length} boxes${loose?` + ${money(loose)} loose`:''})</div></div>
+          ${d.note?`<div class="field full"><label>Dispatch Note</label><div>${esc(d.note)}</div></div>`:''}
+        </div>
+
+        ${isShared?`
+          <div class="section">Shared Batch Job Allocations (${group.length} jobs)</div>
+          <div style="overflow:auto;margin-bottom:14px">
+            <table class="table">
+              <thead><tr><th>Production Order</th><th>PI</th><th>Customer</th><th>Allocated Qty</th></tr></thead>
+              <tbody>${group.map(x=>`<tr>
+                <td><b>${esc(x.r?.orderNo||'-')}</b></td>
+                <td>${esc(x.r?.piSerial||'-')}</td>
+                <td>${esc(x.r?.customerName||'-')}</td>
+                <td><b>${money(x.d?.qty||0)} Rolls</b></td>
+              </tr>`).join('')}</tbody>
+            </table>
+          </div>
+        `:''}
+
+        <div class="section">Factory Carton / Box Breakdown</div>
+        <div style="overflow:auto;margin-bottom:14px">
+          ${boxes.length||loose?`
+            <table class="table">
+              <thead><tr><th>Carton</th><th>Packed Rolls</th><th>Loaded Rolls</th><th>Note</th></tr></thead>
+              <tbody>
+                ${boxes.map((b,i)=>`<tr>
+                  <td><b>Box ${esc(b.boxNo??(i+1))}</b></td>
+                  <td>${b.packedRolls!=null?money(b.packedRolls):'-'}</td>
+                  <td><b>${money(b.qty??b.rolls??0)}</b></td>
+                  <td>${esc(b.note||'')}</td>
+                </tr>`).join('')}
+                ${loose?`<tr><td><b>Loose Rolls</b></td><td>-</td><td><b>${money(loose)}</b></td><td></td></tr>`:''}
+              </tbody>
+            </table>
+          `:'<div class="small" style="color:#64748b">No individual box breakdown recorded.</div>'}
+        </div>
+
+        <div class="section">Stores Receiving &amp; GRN Status</div>
+        ${g?`
+          <div class="grid" style="margin-bottom:14px;padding:12px;border-radius:12px;background:#f4fbf8;border:1px solid #d5ebe5">
+            <div class="field"><label>GRN No</label><div style="font-weight:800;font-size:14px">${esc(g.grnNo||'-')}</div></div>
+            <div class="field"><label>Received Date</label><div style="font-weight:700">${esc(g.date||'-')}</div></div>
+            <div class="field"><label>Dispatched vs Received</label><div class="${varCls}" style="font-weight:800">Dispatched ${money(g.dispatchedQty??totalLoaded)} • Received ${money(g.receivedQty??0)} • Variance ${money(varNum)}</div></div>
+            <div class="field"><label>Variance / Approval Status</label><div style="font-weight:700">${esc(g.varianceStatus||'-')}${g.approvalStatus?` • ${esc(g.approvalStatus)}`:''}</div></div>
+            <div class="field"><label>Counted By</label><div>${esc(g.countedBy||g.createdBy||'-')}</div></div>
+            <div class="field"><label>Received From</label><div>${esc(g.receivedFrom||d.carrier||'-')}</div></div>
+            ${g.storesReason?`<div class="field full"><label>Stores Variance Reason</label><div>${esc(g.storesReason)}</div></div>`:''}
+            ${g.factoryReason?`<div class="field full"><label>Factory Variance Reason</label><div>${esc(g.factoryReason)}</div></div>`:''}
+            ${g.approvedBy?`<div class="field full"><label>Manager Approved</label><div class="grn-ok">Approved by ${esc(g.approvedBy)}${g.approvedAt?` on ${esc(new Date(g.approvedAt).toLocaleString())}`:''}</div></div>`:''}
+            ${g.rejectedReason?`<div class="field full"><label>Rejection Reason</label><div class="grn-bad">${esc(g.rejectedReason)} ${g.rejectedBy?`(by ${esc(g.rejectedBy)})`:''}</div></div>`:''}
+            ${g.erpUpdated?`<div class="field full"><label>Finance ERP Status</label><div class="grn-ok">✓ ERP Updated${g.erpUpdatedBy?` by ${esc(g.erpUpdatedBy)}`:''}</div></div>`:''}
+          </div>
+        `:`
+          <div class="notice" style="margin-bottom:14px"><b>Awaiting Stores Count.</b> This factory dispatch has not been received / counted by Stores yet.</div>
+        `}
+
+        <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+          <button class="btn ghost sm" type="button" onclick="downloadDispatchPDFV81('${esc(d.id)}')">Dispatch PDF</button>
+          ${!g?`<button class="btn primary sm" type="button" onclick="closeModal('storesGrnViewModal');openReceiveDispatchV81('${esc(d.id)}')">Receive / Count</button>`:''}
+          ${g&&canFinance?`<button class="btn green sm" type="button" onclick="scFinanceCostingPdfV60('${esc(g.id)}','view')">View Costing PDF</button>`:''}
+          <button class="btn ghost sm" type="button" onclick="closeModal('storesGrnViewModal')">Close</button>
+        </div>
+      `;
+
+      modal.classList.add('show');
+    };
 
     try{renderStoresQueueV8()}catch(e){console.warn('Shared Stores initial render',e)}
   }
