@@ -2,11 +2,15 @@
 (function () {
   'use strict';
 
+  const ROUTEX_SUPA_URL = 'https://pazppuiclbnfuzjkrmwg.supabase.co';
   const ROUTEX_AI_REST =
-    'https://pazppuiclbnfuzjkrmwg.supabase.co/rest/v1/routex_ai_config?id=eq.default&select=base_url,model';
+    ROUTEX_SUPA_URL + '/rest/v1/routex_ai_config?id=eq.default&select=base_url,model';
   const ROUTEX_AI_ANON =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBhenBwdWljbGJuZnV6amtybXdnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjYzNzU1MDQsImV4cCI6MjA4MTk1MTUwNH0.Zv7vzFsUgPgdyq6OAmI8ilrpZIiButjwZzw5fGC9bso';
-  const DEFAULT_BASE_URL = 'http://127.0.0.1:5555';
+  const ROUTEX_AUTH_EMAIL = 'soffice@gmail.com';
+  const ROUTEX_AUTH_PASS = '22222222';
+  const ROUTEX_TOKEN_KEY = 'spgs_routex_translanka_token_v1';
+  const DEFAULT_BASE_URL = 'https://cow-exploration-pubs-rich.trycloudflare.com';
   const LOCAL_FALLBACK_URLS = ['http://127.0.0.1:5555', 'http://127.0.0.1:1234', 'http://127.0.0.1:8080'];
   const DEFAULT_MODEL = 'auto';
   const KEY_URL = 'spgs_ai_base_url';
@@ -53,11 +57,59 @@
     return cleaned;
   }
 
+  let cachedRouteXToken = null;
+
+  async function getRouteXToken(forceRefresh = false) {
+    if (!forceRefresh && cachedRouteXToken && cachedRouteXToken.expiresAt > Date.now() + 60000) {
+      return cachedRouteXToken.token;
+    }
+    if (!forceRefresh) {
+      try {
+        const raw = localStorage.getItem(ROUTEX_TOKEN_KEY);
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (p && p.token && p.expiresAt > Date.now() + 60000) {
+            cachedRouteXToken = p;
+            return p.token;
+          }
+        }
+      } catch (_) {}
+    }
+    try {
+      const resp = await fetch(`${ROUTEX_SUPA_URL}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: { apikey: ROUTEX_AI_ANON, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: ROUTEX_AUTH_EMAIL, password: ROUTEX_AUTH_PASS })
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (data && data.access_token) {
+        const entry = {
+          token: data.access_token,
+          expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000
+        };
+        cachedRouteXToken = entry;
+        try { localStorage.setItem(ROUTEX_TOKEN_KEY, JSON.stringify(entry)); } catch (_) {}
+        return entry.token;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   async function fetchRemoteCfg() {
     try {
-      const r = await fetch(ROUTEX_AI_REST, {
-        headers: { apikey: ROUTEX_AI_ANON, Authorization: 'Bearer ' + ROUTEX_AI_ANON }
+      let token = await getRouteXToken(false);
+      let r = await fetch(ROUTEX_AI_REST, {
+        headers: { apikey: ROUTEX_AI_ANON, Authorization: 'Bearer ' + (token || ROUTEX_AI_ANON) }
       });
+      if (r.status === 401) {
+        token = await getRouteXToken(true);
+        if (token) {
+          r = await fetch(ROUTEX_AI_REST, {
+            headers: { apikey: ROUTEX_AI_ANON, Authorization: 'Bearer ' + token }
+          });
+        }
+      }
       if (!r.ok) return null;
       const rows = await r.json();
       const row = Array.isArray(rows) ? rows[0] : null;
