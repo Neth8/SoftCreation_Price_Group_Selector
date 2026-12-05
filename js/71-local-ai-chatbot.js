@@ -6,7 +6,8 @@
     'https://pazppuiclbnfuzjkrmwg.supabase.co/rest/v1/routex_ai_config?id=eq.default&select=base_url,model';
   const ROUTEX_AI_ANON =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBhenBwdWljbGJuZnV6amtybXdnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjYzNzU1MDQsImV4cCI6MjA4MTk1MTUwNH0.Zv7vzFsUgPgdyq6OAmI8ilrpZIiButjwZzw5fGC9bso';
-  const DEFAULT_BASE_URL = 'https://scholars-worldcat-tracked-ease.trycloudflare.com';
+  const DEFAULT_BASE_URL = 'http://127.0.0.1:5555';
+  const LOCAL_FALLBACK_URLS = ['http://127.0.0.1:5555', 'http://127.0.0.1:1234', 'http://127.0.0.1:8080'];
   const DEFAULT_MODEL = 'auto';
   const KEY_URL = 'spgs_ai_base_url';
   const KEY_MODEL = 'spgs_ai_model';
@@ -309,6 +310,28 @@
     if (msgsEl) msgsEl.scrollTop = msgsEl.scrollHeight;
   }
 
+  async function resolveBestServer(preferredUrl) {
+    const candidates = [];
+    const pushUnique = (u) => {
+      const clean = String(u || '').trim().replace(/\/+$/, '');
+      if (clean && !candidates.includes(clean)) candidates.push(clean);
+    };
+    const remote = await fetchRemoteCfg();
+    if (remote?.baseUrl) pushUnique(remote.baseUrl);
+    pushUnique(preferredUrl);
+    LOCAL_FALLBACK_URLS.forEach(pushUnique);
+
+    let lastErr = 'Unreachable';
+    for (const url of candidates) {
+      const h = await checkHealth(url);
+      if (h.online) {
+        return { baseUrl: url, health: h, cfg: { baseUrl: url, model: (remote || loadCfg()).model } };
+      }
+      lastErr = h.error || lastErr;
+    }
+    return { baseUrl: candidates[0] || DEFAULT_BASE_URL, health: { online: false, models: [], activeModel: '', error: lastErr }, cfg: loadCfg() };
+  }
+
   async function sendMessage(text) {
     const trimmed = String(text || '').trim();
     if (!trimmed || sending) return;
@@ -318,9 +341,9 @@
     renderDrawer();
 
     try {
-      const remote = await fetchRemoteCfg();
-      const cfg = remote || loadCfg();
-      const h = await checkHealth(cfg.baseUrl);
+      const resolved = await resolveBestServer(loadCfg().baseUrl);
+      const cfg = resolved.cfg;
+      const h = resolved.health;
       serverOnline = h.online;
       availableModels = h.models;
       updateStatusDot();
@@ -359,7 +382,7 @@
       updateStatusDot();
       const isAdmin = window.currentUser?.role === 'admin';
       lastError = isAdmin
-        ? `${err?.message || 'Connection failed'} — Check LM Studio / Cloudflare Tunnel or Settings (⚙).`
+        ? `${err?.message || 'Connection failed'} — Check LM Studio (port 5555) / Cloudflare Tunnel or Settings (⚙).`
         : 'Local AI assistant is temporarily offline. Please try again shortly.';
     } finally {
       sending = false;
@@ -372,12 +395,12 @@
     drawerOpen = true;
     document.getElementById('spgsAiBackdrop')?.classList.add('show');
     renderDrawer();
-    const remote = await fetchRemoteCfg();
-    const cfg = remote || loadCfg();
-    const h = await checkHealth(cfg.baseUrl);
+    const resolved = await resolveBestServer(loadCfg().baseUrl);
+    const h = resolved.health;
     serverOnline = h.online;
     availableModels = h.models;
     detectedModel = h.activeModel;
+    if (h.online && resolved.baseUrl) saveCfg({ baseUrl: resolved.baseUrl, model: loadCfg().model });
     updateStatusDot();
     if (drawerOpen) renderDrawer();
   };
