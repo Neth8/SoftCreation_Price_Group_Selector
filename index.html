@@ -62,6 +62,23 @@
 
         <div class="topbar-actions">
 
+          <!-- LOCAL AI CHATBOT -->
+          <button id="spgsAiChatBtn" class="spgs-ai-btn" type="button" onclick="openSpgsAiDrawer()"
+            aria-label="Open SoftCreation AI Assistant" title="SoftCreation AI Assistant">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v3" />
+              <circle cx="12" cy="2.5" r="1" fill="currentColor" stroke="none" />
+              <rect x="4" y="6" width="16" height="12" rx="4" />
+              <path d="M2 11v2" />
+              <path d="M22 11v2" />
+              <circle class="spgs-ai-eye" cx="9.2" cy="11.5" r="1.15" fill="currentColor" stroke="none" />
+              <circle class="spgs-ai-eye" cx="14.8" cy="11.5" r="1.15" fill="currentColor" stroke="none" />
+              <path d="M9.5 14.8c.7.6 1.5.9 2.5.9s1.8-.3 2.5-.9" />
+            </svg>
+            <span id="spgsAiStatusDot" class="spgs-ai-dot" aria-hidden="true"></span>
+          </button>
+
           <!-- PRINTER CONNECTION HUB -->
           <button id="printerHubBtnV1124" class="printer-hub-btn-v1124" type="button" onclick="openPrinterHubV1124()"
             aria-label="Printer connections" title="Printer connections">
@@ -1227,6 +1244,7 @@
   <script src="js/67-quotation-freeze-rescue.js"></script>
   <script src="js/68-delivery-orders-manual-invoice.js"></script>
   <script src="js/70-citypak-route-map.js"></script>
+  <script src="js/71-local-ai-chatbot.js"></script>
 </body>
 
 </html>

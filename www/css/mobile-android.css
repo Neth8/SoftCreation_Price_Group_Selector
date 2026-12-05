@@ -1,0 +1,494 @@
+/* ==========================================================================
+   SoftCreation SPGS - Universal Mobile, Tablet & Android Responsiveness
+   Compatible with all screen sizes:
+   - Mobile phones (320px - 480px)
+   - Small & large tablets (600px - 1024px)
+   - Desktops & wide screens (1200px+)
+   ========================================================================== */
+
+/* Safe area insets for Android notches and navigation gesture bars */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+body {
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overflow-x: hidden;
+}
+
+/* Touch targets: Make buttons easily tappable on touch screens */
+@media (pointer: coarse) {
+  button, 
+  .btn, 
+  .navbtn, 
+  .theme-toggle, 
+  .user-profile-btn,
+  .printer-hub-btn-v1124,
+  .app-refresh-btn-v1079 {
+    min-height: 38px;
+  }
+
+  input, select, textarea {
+    font-size: 16px !important; /* Prevents auto-zoom on iOS & Android WebViews */
+  }
+}
+
+/* Responsive Table Wrapper */
+.table-wrap, 
+.mi-table-wrap, 
+.panel-body, 
+#quoteList, 
+#piList, 
+#customerList, 
+#itemList, 
+#deviceList, 
+#miBody {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Company chip indicators */
+.mi-company-chip {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.mi-company-chip.softcreation {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+.mi-company-chip.translanka {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+/* Customer Category Badge */
+.cust-cat-badge {
+  background: #e0f2fe;
+  color: #0369a1;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-block;
+}
+
+/* Tablets (max-width: 992px) */
+@media (max-width: 992px) {
+  .mi-editor-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .mi-preview-card {
+    display: none; /* Hide floating preview on smaller screens to prioritize form editing */
+  }
+  .mi-subnav {
+    overflow-x: auto;
+    white-space: nowrap;
+    display: flex;
+    gap: 6px;
+    padding-bottom: 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* Mobile Screens (max-width: 768px) */
+@media (max-width: 768px) {
+  /* Modals full-screen adaptive */
+  .modal-card {
+    width: 95vw !important;
+    max-width: 95vw !important;
+    max-height: 92vh !important;
+    margin: 4vh auto !important;
+    border-radius: 12px !important;
+    padding: 14px !important;
+    overflow-y: auto !important;
+  }
+
+  .grid, .grid2, .grid3, .mi-grid2, .mi-grid3 {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+
+  .topbar {
+    padding: 8px 12px !important;
+  }
+
+  .brandtext {
+    display: none; /* Keep clean monogram on small mobile */
+  }
+
+  .panel-title {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .listbar {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .listbar input.search,
+  .listbar select {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .actions button, .actions .btn {
+    flex: 1 1 auto;
+    min-width: 120px;
+  }
+
+  .mi-kpis {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+  }
+}
+
+/* Very Small Mobile Phones (max-width: 480px) */
+@media (max-width: 480px) {
+  .mi-kpis {
+    grid-template-columns: 1fr !important;
+  }
+
+  .topbar-actions button .printer-hub-text-v1124,
+  .topbar-actions button .app-refresh-text-v1079 {
+    display: none;
+  }
+
+  .user-profile-copy {
+    display: none;
+  }
+
+  .user-avatar {
+    margin: 0;
+  }
+}
+
+/* ==========================================================================
+   Android WebView & Large-Screen Login Fix:
+   - Eliminates hardware layer isolation (transform: translateZ) that caused typing
+     repaint lag on large Android screens/tablets/foldables.
+   - Disables GPU-heavy backdrop-filter on login elements to prevent raster cache stalls.
+   - Comprehensive Light & Dark mode support with high-contrast text and solid surfaces.
+   - Explicit caret-color and -webkit-text-fill-color so typed text is always visible.
+   - Modern responsive layout with instant light/dark toggle button.
+   ========================================================================== */
+.login-screen {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  display: flex;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 18px !important;
+  min-height: 100vh !important;
+  min-height: 100dvh !important;
+  box-sizing: border-box !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: linear-gradient(135deg, #094750 0%, #0d6e77 50%, #087f83 100%) !important;
+}
+
+.login-box {
+  width: min(420px, calc(100vw - 32px)) !important;
+  max-width: 420px !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 22px !important;
+  box-shadow: 0 25px 70px rgba(0, 0, 0, 0.28) !important;
+  padding: 28px 24px !important;
+  box-sizing: border-box !important;
+  position: relative !important;
+  transform: none !important;
+  -webkit-transform: none !important;
+  will-change: auto !important;
+  contain: none !important;
+}
+
+.login-box-header {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin-bottom: 18px !important;
+}
+
+.login-box-brand {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+.login-box-brand h2 {
+  margin: 0 0 6px 0 !important;
+  font-size: 19px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  color: #0f172a !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+
+.login-ver-badge {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  padding: 2px 7px !important;
+  border-radius: 999px !important;
+  background: rgba(8, 127, 131, 0.12) !important;
+  color: #087f83 !important;
+  display: inline-block !important;
+  letter-spacing: 0.02em !important;
+}
+
+.login-box .hint {
+  font-size: 12.5px !important;
+  line-height: 1.4 !important;
+  color: #475569 !important;
+  margin-bottom: 0 !important;
+}
+
+.login-theme-toggle {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  border-radius: 50% !important;
+  border: 1.5px solid #cbd5e1 !important;
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  font-size: 18px !important;
+  transition: all 0.2s ease !important;
+  user-select: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+  flex-shrink: 0 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08) !important;
+  padding: 0 !important;
+}
+
+.login-theme-toggle:hover {
+  background: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+  transform: scale(1.06) !important;
+}
+
+.login-theme-toggle:active {
+  transform: scale(0.94) !important;
+}
+
+.login-box .field {
+  margin-top: 14px !important;
+  transform: none !important;
+  -webkit-transform: none !important;
+}
+
+.login-box .field label {
+  display: block !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  margin-bottom: 6px !important;
+  color: #1e293b !important;
+  letter-spacing: 0.01em !important;
+}
+
+.login-box .field input {
+  display: block !important;
+  width: 100% !important;
+  height: 48px !important;
+  min-height: 48px !important;
+  padding: 10px 14px !important;
+  font-size: 16px !important;
+  font-family: inherit !important;
+  font-weight: 500 !important;
+  color: #0f172a !important;
+  -webkit-text-fill-color: #0f172a !important;
+  background: #f8fafc !important;
+  border: 1.5px solid #cbd5e1 !important;
+  border-radius: 12px !important;
+  box-sizing: border-box !important;
+  outline: none !important;
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  caret-color: #087f83 !important;
+  transform: none !important;
+  -webkit-transform: none !important;
+  will-change: auto !important;
+  contain: none !important;
+  opacity: 1 !important;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
+}
+
+.login-box .field input::placeholder {
+  color: #94a3b8 !important;
+  -webkit-text-fill-color: #94a3b8 !important;
+  opacity: 1 !important;
+}
+
+.login-box .field input:focus {
+  border-color: #087f83 !important;
+  box-shadow: 0 0 0 3px rgba(8, 127, 131, 0.22) !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  -webkit-text-fill-color: #0f172a !important;
+}
+
+.login-box .field input:-webkit-autofill,
+.login-box .field input:-webkit-autofill:hover,
+.login-box .field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #0f172a !important;
+  -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+  box-shadow: 0 0 0px 1000px #ffffff inset !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.login-box .checkline {
+  color: #334155 !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+}
+
+.login-box .actions {
+  margin-top: 18px !important;
+}
+
+.login-box .actions .btn.primary {
+  width: 100% !important;
+  height: 46px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  border-radius: 12px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+}
+
+#loginError {
+  font-size: 13px !important;
+  color: #dc2626 !important;
+  background: #fef2f2 !important;
+  border: 1px solid #fecaca !important;
+  border-radius: 10px !important;
+  padding: 10px 12px !important;
+  margin-top: 14px !important;
+}
+
+/* ==========================================================================
+   Dark Mode Overrides for Login Screen & Inputs
+   Supports data-theme="dark" and device prefers-color-scheme: dark
+   ========================================================================== */
+html[data-theme="dark"] .login-screen {
+  background: linear-gradient(135deg, #051317 0%, #0a2128 50%, #0d1b22 100%) !important;
+}
+
+html[data-theme="dark"] .login-box {
+  background: #142229 !important;
+  color: #f8fafc !important;
+  border: 1px solid #283e47 !important;
+  box-shadow: 0 25px 75px rgba(0, 0, 0, 0.7) !important;
+}
+
+html[data-theme="dark"] .login-box-brand h2 {
+  color: #f8fafc !important;
+}
+
+html[data-theme="dark"] .login-ver-badge {
+  background: rgba(45, 212, 191, 0.18) !important;
+  color: #2dd4bf !important;
+}
+
+html[data-theme="dark"] .login-box .hint {
+  color: #94a3b8 !important;
+}
+
+html[data-theme="dark"] .login-theme-toggle {
+  background: #1e2f38 !important;
+  border-color: #334e5b !important;
+  color: #f8fafc !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3) !important;
+}
+
+html[data-theme="dark"] .login-theme-toggle:hover {
+  background: #28404d !important;
+  border-color: #2dd4bf !important;
+}
+
+html[data-theme="dark"] .login-box .field label {
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] .login-box .field input {
+  background: #1a2c34 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  border: 1.5px solid #2e4550 !important;
+  caret-color: #2dd4bf !important;
+}
+
+html[data-theme="dark"] .login-box .field input::placeholder {
+  color: #64748b !important;
+  -webkit-text-fill-color: #64748b !important;
+  opacity: 1 !important;
+}
+
+html[data-theme="dark"] .login-box .field input:focus {
+  border-color: #2dd4bf !important;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.28) !important;
+  background: #1f353f !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+html[data-theme="dark"] .login-box .field input:-webkit-autofill,
+html[data-theme="dark"] .login-box .field input:-webkit-autofill:hover,
+html[data-theme="dark"] .login-box .field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #ffffff !important;
+  -webkit-box-shadow: 0 0 0px 1000px #1a2c34 inset !important;
+  box-shadow: 0 0 0px 1000px #1a2c34 inset !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+html[data-theme="dark"] .login-box .checkline {
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] #loginError {
+  color: #f87171 !important;
+  background: rgba(220, 38, 38, 0.15) !important;
+  border-color: rgba(239, 68, 68, 0.3) !important;
+}
+
+
+

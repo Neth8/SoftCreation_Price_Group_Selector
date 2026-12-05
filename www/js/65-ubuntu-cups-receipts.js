@@ -1,0 +1,1 @@
+/* Ubuntu CUPS scenario removed as requested. */

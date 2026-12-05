@@ -772,20 +772,20 @@ window.renderBranchRequests=function(){
               <td>
 
                 <b>
-                  ${esc(r.customer.name)}
+                  ${esc(r.customer?.name || r.customerName || '-')}
                 </b>
 
                 <div class="small">
                   ${esc(
-                    r.customer.phone ||
-                    r.customer.email ||
+                    r.customer?.phone ||
+                    r.customer?.email ||
                     ''
                   )}
                 </div>
 
 
                 ${
-                  r.customer.address
+                  r.customer?.address
                     ? `
                       <div class="small">
                         <b>Address:</b>
@@ -797,7 +797,7 @@ window.renderBranchRequests=function(){
 
 
                 ${
-                  r.customer.delivery
+                  r.customer?.delivery
                     ? `
                       <div
                         class="small"
@@ -807,7 +807,7 @@ window.renderBranchRequests=function(){
                           font-weight:700
                         "
                       >
-                        <b>${r.customer.separateDelivery?'Separate Delivery':'Delivery'}:</b>
+                        <b>${r.customer?.separateDelivery?'Separate Delivery':'Delivery'}:</b>
                         ${esc(r.customer.delivery)}
                       </div>
                     `
@@ -815,13 +815,13 @@ window.renderBranchRequests=function(){
                 }
 
                 ${
-                  r.customer.separateDelivery && r.customer.deliveryContact
+                  r.customer?.separateDelivery && r.customer?.deliveryContact
                     ? `
                       <div class="small" style="margin-top:3px">
                         <b>Delivery Contact:</b>
                         ${esc(r.customer.deliveryContact)}
                         ${
-                          r.customer.deliveryContact2
+                          r.customer?.deliveryContact2
                             ? ` • ${esc(r.customer.deliveryContact2)}`
                             : ''
                         }
@@ -835,13 +835,13 @@ window.renderBranchRequests=function(){
 
               <td>
 
-                ${r.lines.length} item(s)
+                ${(Array.isArray(r.lines)?r.lines:[]).length} item(s)
 
                 <div class="small">
                   LKR
                   ${money(
-                    r.lines.reduce(
-                      (s,l)=>s+l.qty*l.price,
+                    (Array.isArray(r.lines)?r.lines:[]).reduce(
+                      (s,l)=>s+(Number(l?.qty)||0)*(Number(l?.price)||0),
                       0
                     )
                   )}
@@ -853,9 +853,9 @@ window.renderBranchRequests=function(){
               <td>
 
                 <span
-                  class="request-status ${r.status.toLowerCase()}"
+                  class="request-status ${String(r.status||'Pending').toLowerCase()}"
                 >
-                  ${esc(r.status)}
+                  ${esc(r.status||'Pending')}
                 </span>
 
                 ${
@@ -1177,10 +1177,29 @@ window.convertBranchRequest=function(id){
  const renderUser85=renderUserPrivilegeEditor;renderUserPrivilegeEditor=function(u=null){renderUser85(u);handlerOptions(u?.quoteHandler||'admin')};
  const saveUser85=saveSystemUserV6;saveSystemUserV6=function(){const id=$('editUserId').value,handler=$('userQuoteHandler')?.value||'admin',username=$('newUsername').value.trim();saveUser85();const u=state.users.find(x=>id?x.id===id:x.username===username);if(u){u.quoteHandler=handler;saveState();renderUsers()}};
  const renderUsers85=renderUsers;renderUsers=function(){renderUsers85();document.querySelectorAll('#userList tbody tr').forEach(tr=>{const username=tr.querySelector('.small')?.textContent,u=state.users.find(x=>x.username===username);if(u&&u.quoteHandler)tr.children[0].insertAdjacentHTML('beforeend',`<div class="small">Quote handler: ${esc(ownerDisplay(u.quoteHandler))}</div>`)})};
- const show85=showView;showView=function(id){const r=show85(id);if(id==='branchportal'){bpCalculate();renderPortalMasters();renderBpCart();renderMyBranchRequests()}if(id==='quoterequests')renderBranchRequests();return r};
+ window.spgsRenderPendingRequestsInQuotationsBanner=function(){
+  const host=document.getElementById('history');
+  if(!host)return;
+  const body=host.querySelector('.panel-body')||host;
+  let box=document.getElementById('spgsPendingMobileQuoteReqBanner');
+  const pending=(state.quoteRequests||[]).filter(r=>r&&requestVisible(r)&&String(r.status||'Pending')==='Pending');
+  if(!pending.length){
+    if(box)box.remove();
+    return;
+  }
+  if(!box){
+    box=document.createElement('div');
+    box.id='spgsPendingMobileQuoteReqBanner';
+    body.insertBefore(box,body.firstChild);
+  }
+  box.style.cssText='margin-bottom:14px;padding:12px 14px;border-radius:12px;border:1px solid #99f6e4;background:linear-gradient(135deg,#f0fdfa,#ecfeff);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px';
+  const top3=pending.slice(0,3).map(r=>`<button class="btn ghost sm" type="button" style="background:#fff;border-color:#5eead4;color:#0f766e;font-weight:700" onclick="openBranchRequest('${esc(r.id)}')">${esc(r.requestNo)} • ${esc(r.customer?.name||r.customerName||'Customer')}</button>`).join(' ');
+  box.innerHTML=`<div><b style="color:#0f766e">📩 ${pending.length} Pending Partner App / Branch Quotation Request${pending.length>1?'s':''}</b><div class="small" style="color:#115e59;margin-top:2px">Review and convert pending requests into Quotations:</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${top3}</div></div><button class="btn primary sm" type="button" onclick="showView('quoterequests')">Open Quote Requests (${pending.length})</button>`;
+ };
+ const show85=showView;showView=function(id){const r=show85(id);if(id==='branchportal'){bpCalculate();renderPortalMasters();renderBpCart();renderMyBranchRequests();window.spgsRefreshQuoteRequestsNow?.(true)}if(id==='quoterequests'){renderBranchRequests();window.spgsRefreshQuoteRequestsNow?.(true)}if(id==='history'){window.spgsRenderPendingRequestsInQuotationsBanner();window.spgsRefreshQuoteRequestsNow?.(true)}return r};
  const login85=loginUser;loginUser=function(){login85();if(currentUser){applyUserAccess();if(hasPerm('branch_portal')&&!hasPerm('dashboard'))showView('branchportal')}};
  const restore85=restoreSession;restoreSession=function(){restore85();if(currentUser)applyUserAccess()};
- const refresh85=refreshAll;refreshAll=function(){refresh85();if($('branchportal')){renderPortalMasters();renderMyBranchRequests()}if($('quoterequests'))renderBranchRequests()};
+ const refresh85=refreshAll;refreshAll=function(){refresh85();if($('branchportal')){renderPortalMasters();renderMyBranchRequests()}if($('quoterequests'))renderBranchRequests();window.spgsRenderPendingRequestsInQuotationsBanner()};
  ['bpMaterial','bpWidth','bpHeight','bpUps','bpPcs'].forEach(id=>$(id).addEventListener('input',bpCalculate));$('bpMaterial').addEventListener('change',bpCalculate);
  renderUserPrivilegeEditor(null);applyUserAccess();bpCalculate();renderPortalMasters();renderBpCart();renderMyBranchRequests();renderBranchRequests();
 })();

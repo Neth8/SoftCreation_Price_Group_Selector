@@ -652,6 +652,7 @@ async function spgsStartQuoteRequestsRealtime(){
                 try{
                     if($('quoterequests')?.classList.contains('active'))renderBranchRequests();
                     if($('branchportal')?.classList.contains('active'))renderMyBranchRequests();
+                    if(typeof window.spgsRenderPendingRequestsInQuotationsBanner==='function')window.spgsRenderPendingRequestsInQuotationsBanner();
                 }catch(e){
                     console.warn('Quote Requests realtime render failed',e);
                 }
@@ -1401,6 +1402,32 @@ spgsProductionJson=
     return spgsExistingLogout.apply(this,arguments);
   };
 
+  window.spgsRefreshQuoteRequestsNow=async function(silent=true){
+    try{
+      const cloud=await spgsLoadQuoteRequests();
+      const merged=new Map();
+      (state.quoteRequests||[]).filter(x=>x?.id).forEach(r=>merged.set(r.id,r));
+      cloud.forEach(r=>merged.set(r.id,r));
+      state.quoteRequests=[...merged.values()].sort((a,b)=>
+        (Date.parse(b.createdAt||b._spgsUpdatedAt||0)||0)-
+        (Date.parse(a.createdAt||a._spgsUpdatedAt||0)||0)
+      );
+      spgsWriteLocal();
+      try{if(typeof renderBranchRequests==='function')renderBranchRequests();}catch(_){}
+      try{if(typeof renderMyBranchRequests==='function')renderMyBranchRequests();}catch(_){}
+      try{if(typeof window.spgsRenderPendingRequestsInQuotationsBanner==='function')window.spgsRenderPendingRequestsInQuotationsBanner();}catch(_){}
+      return state.quoteRequests;
+    }catch(e){
+      if(!silent)console.warn('spgsRefreshQuoteRequestsNow failed:',e);
+      return state.quoteRequests||[];
+    }
+  };
+  setInterval(()=>{
+    if(document.hidden||!spgsReady)return;
+    if($('quoterequests')?.classList.contains('active')||$('history')?.classList.contains('active')||$('branchportal')?.classList.contains('active')){
+      void window.spgsRefreshQuoteRequestsNow(true);
+    }
+  },15000);
   window.spgsResetSupabaseKey=function(){localStorage.removeItem(SPGS_KEY_STORE);location.reload()};
   window.spgsCloudSaveNow=async function(){if(!spgsReady)return false;await spgsFlush();toast('Cloud save completed');return true};
   window.spgsPurchaseOrdersCloudReady=()=>spgsPurchaseCloudReady;

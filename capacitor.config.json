@@ -1,0 +1,14 @@
+{
+  "appId": "lk.softcreation.spgs",
+  "appName": "SoftCreation SPGS",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}
