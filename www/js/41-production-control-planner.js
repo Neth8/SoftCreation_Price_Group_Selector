@@ -145,12 +145,24 @@ async function pcCheckDispatchSafe(){
 function pcDeliveredMovementWeeks(k){const now=Date.now(),w=7*86400000,b=[0,0,0,0];(state.dealerFulfilments||[]).forEach(p=>(p.consignments||[]).forEach(c=>{if(c.status!=='Delivered')return;const t=Date.parse(c.deliveredDate||c.updatedAt||0);if(!t)return;const bi=Math.floor((now-t)/w);if(bi<0||bi>3)return;(c.allocations||[]).forEach(a=>{const l=p.lines?.[Number(a.lineIndex)];if(l&&pcLineKey(l)===k)b[3-bi]+=pcNum(a.qty)})}));return b}
 function pcAllocatedToOpenRequests(soid,i){const ids=new Set(pcCloud.lines.filter(l=>{const r=pcCloud.requests.find(x=>x.id===l.request_id);return r&&pcOpenReqStatuses().has(r.status)}).map(l=>l.id));return pcCloud.allocations.filter(a=>ids.has(a.request_line_id)&&a.source_so_id===soid&&Number(a.source_so_line_index)===Number(i)).reduce((n,a)=>n+pcNum(a.allocated_qty),0)}
 function pcPipelineForItem(k){return (state.productionRequests||[]).filter(r=>pcOpenProdStatuses().has(String(r.status||''))&&pcLineKey(r)===k).reduce((n,r)=>n+pcNum(r.requestQty),0)}
+function pcIsBarcodeLabelLine(l){
+  if(!l)return false;
+  const kind=String(l.kind||'').toLowerCase().trim();
+  if(['device','product','ribbon','paper','supply','hardware','accessory'].includes(kind))return false;
+  const text=[l.desc,l.description,l.name,l.material,l.size,l.layout].filter(Boolean).join(' ').toLowerCase();
+  if(/\b(ribbon|wax|resin|pos paper|paper roll|thermal paper|receipt roll|printer|scanner|barcode scanner|scale|cash drawer|adapter|cable|printhead|battery|stand|tablet|pos terminal)\b/i.test(text))return false;
+  if(kind==='label')return true;
+  if(/\b(elp|label|sticker|dt eco|elp hybrid|highstick|pvc|tt)\b/i.test(text))return true;
+  if(/\d+\s*up\b/i.test(String(l.layout||'')))return true;
+  return false;
+}
 function pcDemandGroups(){
   const m=new Map();
   (state.salesOrders||[]).forEach(so=>{
     if(String(so.status).toLowerCase()==='cancelled')return;
     (so.lines||[]).forEach((l,i)=>{
       if(l.use===false)return;
+      if(!pcIsBarcodeLabelLine(l))return;
       const k=pcLineKey(l);
       let g=m.get(k);
       if(!g){
@@ -167,7 +179,7 @@ function pcDemandGroups(){
       const coveredBySoftCreationSoId=l.coveredBySoftCreationSoId||'';
       const alreadyAddedQty=pcNum(l.alreadyAddedQty);
 
-      if(grossOpen>0 || coveredBySoftCreationSoNo){
+      if(grossOpen>0 && available>0 && !coveredBySoftCreationSoNo){
         g.orders.push({
           sourceSoId:so.id,
           sourceSoNo:so.soNo||so.id,
@@ -564,6 +576,11 @@ pcFetch('/spgs_prod_control_requests?workspace=eq.'+encodeURIComponent(PC_WORKSP
    quantities, not the product specification, so a fresh SO starts a new cycle. */
 function pcRequestFullyDispatchedV1130(request){
   if(!request || ['Pending Approval','Returned'].includes(String(request.status)))return false;
+  // Remove production request from active list once its factory production job(s) are Dispatched / Received / GRN Closed
+  const linkedJobs=(state.productionRequests||[]).filter(j=>String(j?.productionControlRequestId||'')===String(request.id));
+  if(linkedJobs.length>0 && linkedJobs.every(j=>['Dispatched','Received','GRN Closed'].includes(String(j.status||'')))){
+    return true;
+  }
   const lines=(pcCloud.lines||[]).filter(l=>String(l.request_id)===String(request.id));
   if(!lines.length)return false;
   const allocations=(pcCloud.allocations||[]).filter(a=>lines.some(l=>String(l.id)===String(a.request_line_id)));
@@ -715,20 +732,15 @@ function pcPlannerGroupHTML(g){
   const selectedDemand=pcSelectedDemand(g);
 
   return `<div class="pc-demand-title"><div><b>${pcEsc(pcLineLabel(g))}</b><small>${pcEsc(g.key)}</small></div><span class="pc-pill blue">${pcMoney(selectedDemand)} rolls selected to plan${selectedDemand!==g.demand?` (${pcMoney(g.demand)} total open)`:''}</span></div>
-  <div class="pc-scroll"><table class="pc-table"><thead><tr>
-    <th style="width:70px;text-align:center">
+  <div class="pc-scroll"><table class="pc-table" style="width:100%"><thead><tr>
+    <th style="width:54px;text-align:center">
       <label style="cursor:pointer;display:inline-flex;align-items:center;gap:3px;font-size:12px;margin:0" title="Toggle Select All">
-        <input type="checkbox" id="pcSelectAllTick" ${allChecked?'checked':''} ${availOrders.length===0?'disabled':''} onchange="pcToggleSelectAllOrders(this.checked)"> Select
+        <input type="checkbox" id="pcSelectAllTick" ${allChecked?'checked':''} ${availOrders.length===0?'disabled':''} onchange="pcToggleSelectAllOrders(this.checked)">
       </label>
     </th>
-    <th>SO / Customer</th>
-    <th>Required</th>
-    <th class="num">Ordered</th>
-    <th class="num">Dispatched</th>
-    <th class="num">Open</th>
-    <th class="num">Already PR</th>
+    <th>SO / Customer &amp; Action</th>
+    <th class="num">Ord / Open</th>
     <th class="num">To Plan</th>
-    <th style="text-align:center">Action</th>
   </tr></thead><tbody>${g.orders.map(o=>{
     const open=pcNum(o.grossOpen),assigned=pcNum(o.allocated),toPlan=pcNum(o.available);
     const isSC=pcIsSoftcreationOrder(o);
@@ -745,31 +757,26 @@ function pcPlannerGroupHTML(g){
       checkCell=`<span style="color:#94a3b8;font-size:12px">—</span>`;
     }
 
-    let actionCell='';
+    let actionBtn='';
     if(!isSC && toPlan>0){
-      actionCell=`<button type="button" class="btn amber sm" style="font-size:11px;padding:2px 8px;white-space:nowrap;background:#d97706;border-color:#b45309;color:#fff" onclick="pcOpenAlreadyAddedModal(decodeURIComponent('${encodeURIComponent(String(o.sourceSoId))}'),${Number(o.lineIndex)})">Already Added</button>`;
-    }else if(!isSC && o.coveredBySoftCreationSoNo){
-      actionCell=`<div style="display:flex;align-items:center;gap:4px;justify-content:center"><span class="tag amber sm" style="font-size:10px;padding:2px 6px">Already Added in ${pcEsc(o.coveredBySoftCreationSoNo)}</span><button type="button" class="btn ghost sm" style="padding:1px 5px;font-size:10px" onclick="pcRevertAlreadyAdded(decodeURIComponent('${encodeURIComponent(String(o.sourceSoId))}'),${Number(o.lineIndex)})" title="Restore demand to planner">Undo</button></div>`;
-    }else{
-      actionCell=`<span style="color:#94a3b8;font-size:11px">—</span>`;
+      actionBtn=`<button type="button" class="btn amber sm" style="font-size:11px;padding:3px 9px;white-space:nowrap;background:#d97706;border-color:#b45309;color:#fff;margin-top:4px" onclick="pcOpenAlreadyAddedModal(decodeURIComponent('${encodeURIComponent(String(o.sourceSoId))}'),${Number(o.lineIndex)})">Already Added</button>`;
     }
 
     return `<tr class="pc-so-row-nov11 pc-so-row-${rowState} ${isSC?'pc-so-softcreation':''} ${isChecked?'pc-so-selected':''}">
       <td style="text-align:center">${checkCell}</td>
       <td>
-        <b>${pcEsc(o.sourceSoNo)}</b>
-        <small>${pcEsc(o.customer)} ${isSC?'<span class="pc-softcreation-label">Softcreation order</span>':''}</small>
-        ${o.coveredBySoftCreationSoNo?`<div class="small" style="color:#b45309;font-weight:600;margin-top:2px">Covered in SoftCreation order: <b>${pcEsc(o.coveredBySoftCreationSoNo)}</b></div>`:''}
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div>
+            <b>${pcEsc(o.sourceSoNo)}</b> ${o.requiredDate?`<span class="small" style="color:#64748b">• Due ${pcEsc(o.requiredDate)}</span>`:''}
+            <div><small>${pcEsc(o.customer)} ${isSC?'<span class="pc-softcreation-label">Softcreation order</span>':''}</small></div>
+          </div>
+          ${actionBtn}
+        </div>
       </td>
-      <td>${pcEsc(o.requiredDate||'-')}</td>
-      <td class="num">${pcMoney(o.ordered)}</td>
-      <td class="num">${pcMoney(o.dispatched)}</td>
-      <td class="num">${pcMoney(o.grossOpen)}</td>
-      <td class="num">${pcMoney(o.allocated)}</td>
-      <td class="num"><b>${pcMoney(o.available)}</b></td>
-      <td style="text-align:center">${actionCell}</td>
+      <td class="num"><span class="small">${pcMoney(o.ordered)}</span> / <b>${pcMoney(o.grossOpen)}</b>${o.dispatched?`<div class="small" style="color:#059669">Sent ${pcMoney(o.dispatched)}</div>`:''}</td>
+      <td class="num"><b style="color:#087f83;font-size:13px">${pcMoney(o.available)}</b>${o.allocated?`<div class="small">PR ${pcMoney(o.allocated)}</div>`:''}</td>
     </tr>`;
-  }).join('')||'<tr><td colspan="9">No outstanding SO demand. Stock replenishment can still be planned.</td></tr>'}</tbody></table></div>`;
+  }).join('')||'<tr><td colspan="4">No outstanding barcode label SO demand.</td></tr>'}</tbody></table></div>`;
 }
 function pcIntelligenceHTML(g){
  const chosen=pcSelectedOrders(g);

@@ -2880,8 +2880,8 @@
                       View Order
                     </button>
                     ${canEdit ? `
-                      <button class="btn ghost sm" type="button" style="color:#098aca;border-color:#7dd3fc" onclick="spgsOpenEditCourierModal('${so.id}')" title="Set Courier Delivery Charge & Tracking">
-                        🚚 Courier Fee
+                      <button class="btn sm" type="button" style="${(Number(so.courierCharge||0)>0||so.courierTrackingNo||so.trackingNo)?'background:#0284c7;color:#fff;border:none;font-weight:800':'background:transparent;color:#098aca;border:1px solid #7dd3fc'}" onclick="spgsOpenEditCourierModal('${so.id}')" title="Set Courier Delivery Charge & Tracking">
+                        🚚 ${(Number(so.courierCharge||0)>0||so.courierTrackingNo||so.trackingNo)?'Courier Fee - Added':'Courier Fee'}
                       </button>
                       <button class="btn amber sm" type="button" onclick="adminOpenEditSalesOrderV1030('${so.id}')">
                         Edit
