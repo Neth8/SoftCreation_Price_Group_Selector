@@ -80,7 +80,8 @@
  window.renderSalesOrders91=function(){if(!$('soList91'))return;try{const q=($('soSearch91')?.value||'').toLowerCase().trim(),f=$('soStatus91')?.value||'';const soList=Array.isArray(state?.salesOrders)?state.salesOrders:[];const docs=Array.isArray(state?.docs)?state.docs:[];const a=soList.filter(soVisible91).filter(x=>{if(!x)return false;if(f&&x.erpStatus!==f)return false;if(!q)return true;const pi=docs.find(d=>d&&d.type==='PI'&&(d.id===x.sourcePIId||d.serial===x.sourcePISerial));const quote=pi?.sourceQuoteId?docs.find(d=>d&&d.type==='Q'&&d.id===pi.sourceQuoteId):null;const lineText=(Array.isArray(x.lines)?x.lines:[]).map(l=>l?`${l.desc||''} ${l.size||''} ${l.material||''} ${l.layout||''} ${l.itemId||''}`:'').join(' ');const searchable=[x.soNo,x.customerName,x.customerPhone,x.sourcePISerial,pi?.serial,x.quotationSerial,pi?.sourceQuoteSerial,quote?.serial,x.erpSONo,x.customerRef,x.invoiceNo,x.invoice_no,x.invoicedCompany,x.courierTrackingNo,x.trackingNo,x.courierName,lineText].filter(Boolean).join(' ').toLowerCase();return searchable.includes(q);});$('soList91').innerHTML=a.length?`<table class="table"><thead><tr><th>Sales Order</th><th>Customer / Source</th><th>Items</th><th>Value</th><th>ERP Status</th><th>Fulfilment</th><th></th></tr></thead><tbody>${a.map(x=>`<tr><td><b>${esc(x.soNo)}</b><div class="small">${esc(x.date)} • Need ${esc(x.needDate||'-')}</div>${(x.invoiceNo||x.invoice_no)?`<div style="margin-top:3px"><span class="tag sm" style="font-size:10px;font-weight:800;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;display:inline-block;padding:2px 7px;border-radius:999px;">🧾 #${esc(x.invoiceNo||x.invoice_no)}${x.invoicedCompany?` • ${esc(x.invoicedCompany)}`:''}</span></div>`:''}${x.productionStatus==='In Production'||x.inProduction===true?`<div style="margin-top:3px"><span class="tag green sm" style="font-size:10px;font-weight:800;background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;display:inline-block;padding:2px 7px;border-radius:999px;">In Production</span></div>`:''}${(x.receiptAttachments?.length||x.receiptAttachment||(Array.isArray(x.payments)&&x.payments.length))?`<div style="margin-top:4px"><button class="btn sm" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:11px;font-weight:800;padding:2px 8px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:4px" onclick="typeof bpSoViewReceiptAttachment==='function'?bpSoViewReceiptAttachment('${x.id}',0):toast('Receipt view unavailable')" title="Click to view Payment Receipt"><span>🧾</span> <span>Receipt Attached (View)</span></button></div>`:''}</td><td><b>${esc(x.customerName)}</b><div class="small">Price source: ${esc(x.sourcePISerial)}<br>PO/Ref: ${esc(x.customerRef||'-')}</div></td><td>${x.lines.length}<div class="small">${x.lines.slice(0,2).map(l=>esc(l.desc+' '+l.size+' × '+money(l.qty))).join('<br>')}</div></td><td><b>LKR ${money(Number(x.total||0)+Number(x.courierCharge||0))}</b>${Number(x.courierCharge||0)>0?`<div class="small" style="color:#0284c7;font-weight:600">Items: LKR ${money(x.total)}<br>+ 🚚 Courier: LKR ${money(x.courierCharge)}${x.courierName?` (${esc(x.courierName)})`:''}</div>`:''}${Number(x.paidAmount||0)>0?`<div class="small" style="color:#059669;font-weight:700">✓ Paid: LKR ${money(x.paidAmount)}</div>`:''}${(()=>{const grand=Number(x.total||0)+Number(x.courierCharge||0),paid=Number(x.paidAmount||0),due=Math.max(0,grand-paid);return (paid>0&&due>0.01)?`<div class="small" style="color:#b42318;font-weight:700">⚠️ Due: LKR ${money(due)}</div>`:(paid>=grand&&grand>0)?`<div class="small" style="color:#059669;font-weight:700">✓ Fully Paid</div>`:'';})()}${x.courierTrackingNo||x.trackingNo?`<div class="small" style="color:#0369a1;font-weight:700">📦 Trk: ${esc(x.courierTrackingNo||x.trackingNo)}</div>`:''}</td><td><span class="so-status ${soClass91(x.erpStatus)}">${esc(x.erpStatus)}</span>${x.erpSONo?`<div class="small">ERP: ${esc(x.erpSONo)}</div>`:''}${x.erpMessage?`<div class="small">${esc(x.erpMessage)}</div>`:''}</td><td>${x.recoveredStoresOrder===true||x.readOnly===true?'<span class="sc-recovered-lock">Read-only · no fulfilment</span>':`<button class="btn ghost sm" onclick="showView('dealerfulfilment');openDfPlan('${x.fulfilmentPlanId}')">Open Plan</button>`}</td><td>
 ${x.recoveredStoresOrder===true||x.readOnly===true?'<span class="sc-recovered-lock" title="Original Stores order reference. Editing, printing, ERP and production are disabled.">Recovered Stores Order</span>':`  <button class="btn ghost sm" onclick="openSalesOrder91('${x.id}')">Open</button>
   ${currentUser?.role==='admin'?`<button class="btn amber sm" onclick="typeof adminOpenEditSalesOrderV1030==='function'?adminOpenEditSalesOrderV1030('${x.id}'):openSalesOrder91('${x.id}')">Edit</button>`:''}
-  <button class="btn sm" style="${(x.invoiceNo||x.invoice_no||x.invoiceAttachment)?'background:#0f766e;color:#fff;border:none;font-weight:800':'background:transparent;color:#0f766e;border:1px solid #5eead4'}" onclick="spgsOpenInvoiceModal91('${x.id}')" title="Set Invoice Number & Company">🧾 ${(x.invoiceNo||x.invoice_no||x.invoiceAttachment)?'Invoice Details - Attached':'Invoice Details'}</button>
+  <button class="btn sm" style="${(x.invoiceNo||x.invoice_no||x.invoiceAttachment)?'background:#0f766e;color:#fff;border:none;font-weight:800':'background:transparent;color:#0f766e;border:1px solid #5eead4'}" onclick="spgsOpenInvoiceModal91('${x.id}')" title="Set Invoice Number, Company & Attach PDF/Image">🧾 ${(x.invoiceNo||x.invoice_no||x.invoiceAttachment)?'Invoice Details - Attached':'Invoice Details'}</button>
+  ${(x.invoiceAttachment && (x.invoiceAttachment.url || x.invoiceAttachment.dataUrl))?`<button class="btn sm" style="background:#0d9488;color:#fff;border:none;font-weight:800" onclick="spgsViewInvoiceAttachment91('${x.id}')" title="View/Download Attached Invoice File">📄 View Invoice</button>`:''}
   <button class="btn sm" style="${(Number(x.courierCharge||0)>0||x.courierTrackingNo||x.trackingNo)?'background:#0284c7;color:#fff;border:none;font-weight:800':'background:transparent;color:#098aca;border:1px solid #7dd3fc'}" onclick="typeof spgsOpenEditCourierModal==='function'?spgsOpenEditCourierModal('${x.id}'):toast('Courier fee manager not available')" title="Set Courier Delivery Charge & Tracking">🚚 ${(Number(x.courierCharge||0)>0||x.courierTrackingNo||x.trackingNo)?'Courier Fee - Added':'Courier Fee'}</button>
   ${(Number(x.courierCharge||0)>0||x.courierTrackingNo||x.trackingNo)?`<button class="btn sm" style="background:#0f766e;color:white;border:none;font-size:11px;font-weight:800;padding:2px 8px;border-radius:6px;cursor:pointer;" onclick="typeof openCityPakTrackingMapModal==='function'?openCityPakTrackingMapModal('${x.id}'):window.open('https://track.citypak.lk/track?tracking_number='+encodeURIComponent('${esc(x.courierTrackingNo||x.trackingNo||x.soNo)}'),'_blank')" title="Track CityPak Live Delivery & Route Map">📍 Track</button>`:''}
   ${(x.receiptAttachments?.length || x.receiptAttachment)?`<button class="btn sm" style="background:#16a34a;color:#fff;border:none;font-weight:800" onclick="typeof bpSoViewReceiptAttachment==='function'?bpSoViewReceiptAttachment('${x.id}',0):toast('Receipt view unavailable')" title="View attached payment receipt">🧾 Receipt - Attached</button>`:''}
@@ -95,45 +96,155 @@ ${x.recoveredStoresOrder===true||x.readOnly===true?'<span class="sc-recovered-lo
  const openCon91=window.openDfConsignment;window.openDfConsignment=function(a,b=''){openCon91(a,b);refreshGenericLabels91();const w=$('dfConWarning');if(w&&w.textContent.includes('Delivered quantity'))w.innerHTML=w.innerHTML.replaceAll('Delivered quantity','Delivered box quantity')};
  const show91=showView;showView=function(id){const r=show91(id);if(id==='salesorders')renderSalesOrders91();if(id==='settings'){$('erpEndpoint91').value=state.settings.erpSalesOrderApi||'';$('erpToken91').value=state.settings.erpApiToken||''}if(id==='dealerfulfilment')refreshGenericLabels91();return r};
  const refresh91=refreshAll;refreshAll=function(){refresh91();renderSalesOrders91();refreshGenericLabels91()};
+ window.spgsViewInvoiceAttachment91=function(soId){
+   const so=state.salesOrders.find(x=>x.id===soId);
+   const att=so?.invoiceAttachment;
+   if(!att || (!att.url && !att.dataUrl)) return toast('No invoice file attached to this order');
+   if(att.url){
+     window.open(att.url,'_blank','noopener');
+     return;
+   }
+   const w=window.open('','_blank');
+   if(!w) return toast('Popup blocked — allow popups to view invoice');
+   if(String(att.mimeType||'').startsWith('image/') || String(att.dataUrl||'').startsWith('data:image/')){
+     w.document.write(`<html><head><title>${esc(att.fileName||'Invoice')}</title></head><body style="margin:0;background:#111;display:flex;justify-content:center;align-items:center;min-height:100vh"><img src="${att.dataUrl}" style="max-width:100%;max-height:100vh"></body></html>`);
+   }else{
+     w.document.write(`<html><head><title>${esc(att.fileName||'Invoice')}</title></head><body style="margin:0"><iframe src="${att.dataUrl}" style="border:0;width:100vw;height:100vh"></iframe></body></html>`);
+   }
+   w.document.close();
+ };
+
  window.spgsOpenInvoiceModal91=async function(soId){
    const so=state.salesOrders.find(x=>x.id===soId);
    if(!so)return toast('Sales order not found');
    const currentInv=so.invoiceNo||so.invoice_no||'';
-   const invoiceNo=prompt(`Enter Invoice Number for ${so.soNo}:\n(Mandatory: users cannot save without an invoice number)`, currentInv);
-   if(invoiceNo===null)return;
-   const cleanInv=invoiceNo.trim();
-   if(!cleanInv)return alert('Invoice number is required. Users cannot save without an invoice number.');
-   const companyChoice=confirm(`Select Invoiced Company for #${cleanInv}:\n\n[OK] = Softcreation (Pvt) Ltd\n[Cancel] = Translanka Nexus (Pvt) Ltd`);
-   const company=companyChoice ? 'Softcreation (Pvt) Ltd' : 'Translanka Nexus (Pvt) Ltd';
+   const currentComp=so.invoicedCompany||so.invoiced_company||'Softcreation (Pvt) Ltd';
 
-   so.invoiceNo=cleanInv;
-   so.invoice_no=cleanInv;
-   so.invoicedCompany=company;
-   so.invoiced_company=company;
-   so.invoicedAt=new Date().toISOString();
-   so.invoicedBy=currentUser?.display||'Staff';
-   so.updatedAt=new Date().toISOString();
-   saveState();
-   renderSalesOrders91();
+   let overlay=document.getElementById('spgsInvModal91');
+   if(overlay) overlay.remove();
+   overlay=document.createElement('div');
+   overlay.id='spgsInvModal91';
+   overlay.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+   overlay.innerHTML=`
+     <div style="background:#fff;color:#0f172a;border-radius:16px;max-width:480px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:hidden;font-family:inherit">
+       <div style="background:linear-gradient(135deg,#0d7a68,#0a5c4e);color:#fff;padding:16px 20px;display:flex;justify-content:space-between;align-items:center">
+         <div>
+           <div style="font-size:11px;font-weight:800;letter-spacing:1px;opacity:.85">INVOICE DETAILS</div>
+           <div style="font-size:16px;font-weight:800">${esc(so.soNo)} • ${esc(so.customerName||'')}</div>
+         </div>
+         <button id="spgsInvClose91" style="background:transparent;border:none;color:#fff;font-size:20px;cursor:pointer">✕</button>
+       </div>
+       <div style="padding:18px 20px;display:flex;flex-direction:column;gap:12px">
+         <div>
+           <label style="font-size:11px;font-weight:800;color:#475569;display:block;margin-bottom:5px">ATTACH INVOICE PDF / IMAGE (Auto-detects Invoice No.)</label>
+           <input id="spgsInvFile91" type="file" accept=".pdf,image/*" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:10px;font-size:12px">
+           ${so.invoiceAttachment?.fileName?`<div style="font-size:11px;color:#0f766e;margin-top:4px;font-weight:700">Current file: ${esc(so.invoiceAttachment.fileName)}</div>`:''}
+         </div>
+         <div>
+           <label style="font-size:11px;font-weight:800;color:#475569;display:block;margin-bottom:5px">INVOICED COMPANY *</label>
+           <select id="spgsInvComp91" style="width:100%;padding:9px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;font-weight:700">
+             <option value="Softcreation (Pvt) Ltd" ${currentComp==='Softcreation (Pvt) Ltd'?'selected':''}>Softcreation (Pvt) Ltd</option>
+             <option value="Translanka Nexus (Pvt) Ltd" ${currentComp==='Translanka Nexus (Pvt) Ltd'?'selected':''}>Translanka Nexus (Pvt) Ltd</option>
+           </select>
+         </div>
+         <div>
+           <label style="font-size:11px;font-weight:800;color:#475569;display:block;margin-bottom:5px">INVOICE NUMBER * (Auto-filled or edit manually)</label>
+           <input id="spgsInvNo91" type="text" value="${esc(currentInv)}" placeholder="e.g. INV-2026-0894" style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;font-weight:700;box-sizing:border-box">
+           <div id="spgsInvSuggest91" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px"></div>
+         </div>
+         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+           <button id="spgsInvCancel91" class="btn ghost sm" type="button">Cancel</button>
+           <button id="spgsInvSave91" class="btn green sm" type="button" style="background:#0f766e;color:#fff;padding:8px 16px;font-weight:800">Save Invoice Details</button>
+         </div>
+       </div>
+     </div>`;
+   document.body.appendChild(overlay);
 
-   try{
-     if(typeof miRpc==='function'){
-       await miRpc('ordexa_spgs_set_invoice_details',{
-         p_session_token:state.userSessionToken||'',
-         p_sales_order_id:so.id,
-         p_sales_order_no:so.soNo,
-         p_invoice_no:cleanInv,
-         p_invoiced_company:company,
-         p_user_name:currentUser?.display||'Staff'
-       });
-       toast(`✅ Invoice #${cleanInv} synced to database!`);
-     }else{
-       toast(`✅ Invoice #${cleanInv} saved`);
+   let pendingAttachment=null;
+   const close=()=>overlay.remove();
+   overlay.querySelector('#spgsInvClose91').onclick=close;
+   overlay.querySelector('#spgsInvCancel91').onclick=close;
+
+   const extractCandidates=(text)=>{
+     const found=[];
+     const add=(s)=>{
+       const c=String(s||'').trim().replace(/^[:#\s]+|[,.;:\s]+$/g,'');
+       if(c.length<3||c.length>36||!/\d/.test(c))return;
+       if(/^(19|20)\d{2}$/.test(c))return;
+       if(!found.some(x=>x.toLowerCase()===c.toLowerCase())) found.push(c);
+     };
+     (text.match(/\b(?:INV|INVOICE|SI|TI|TX|IN|SC|TL)[-_/\s]?[A-Z0-9]{2,}(?:[-_/][A-Z0-9]{2,})*\b/gi)||[]).forEach(m=>{
+       if(m.toLowerCase()!=='invoice') add(m.replace(/\s+/g,'-'));
+     });
+     for(const m of text.matchAll(/(?:invoice\s*(?:no\.?|number|#)|inv\.?\s*(?:no\.?|#))\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-/]{2,28})/gi)) add(m[1]);
+     for(const m of text.matchAll(/\b\d{5,10}\b/g)) add(m[0]);
+     return found.slice(0,6);
+   };
+
+   overlay.querySelector('#spgsInvFile91').onchange=async (ev)=>{
+     const f=ev.target.files?.[0];
+     if(!f)return;
+     const reader=new FileReader();
+     reader.onload=async ()=>{
+       const dataUrl=String(reader.result||'');
+       pendingAttachment={fileName:f.name,mimeType:f.type||'application/octet-stream',dataUrl,uploadedAt:new Date().toISOString(),uploadedBy:currentUser?.display||'Staff'};
+       let scanText=f.name+' ';
+       try{
+         if(f.name.toLowerCase().endsWith('.pdf')||f.type==='application/pdf'){
+           const raw=await f.text();
+           scanText+=raw.replace(/[^\x20-\x7E]/g,' ');
+         }
+       }catch(_){}
+       const cands=extractCandidates(scanText);
+       const box=overlay.querySelector('#spgsInvSuggest91');
+       const inp=overlay.querySelector('#spgsInvNo91');
+       if(cands.length){
+         inp.value=cands[0];
+         box.innerHTML=cands.map(c=>`<button type="button" data-c="${esc(c)}" style="padding:3px 9px;border-radius:999px;border:1px solid #0f766e;background:#ecfdf5;color:#0f766e;font-size:11px;font-weight:700;cursor:pointer">${esc(c)}</button>`).join('');
+         box.querySelectorAll('button').forEach(b=>{b.onclick=()=>{inp.value=b.dataset.c;}});
+       }
+     };
+     reader.readAsDataURL(f);
+   };
+
+   overlay.querySelector('#spgsInvSave91').onclick=async ()=>{
+     const cleanInv=overlay.querySelector('#spgsInvNo91').value.trim();
+     const company=overlay.querySelector('#spgsInvComp91').value;
+     if(!cleanInv)return alert('Invoice number is required.');
+
+     so.invoiceNo=cleanInv;
+     so.invoice_no=cleanInv;
+     so.invoicedCompany=company;
+     so.invoiced_company=company;
+     so.invoicedAt=new Date().toISOString();
+     so.invoicedBy=currentUser?.display||'Staff';
+     so.updatedAt=new Date().toISOString();
+     if(pendingAttachment){
+       so.invoiceAttachment=pendingAttachment;
      }
-   }catch(e){
-     console.warn('RPC sync notice:',e);
-     toast(`Invoice #${cleanInv} saved locally`);
-   }
+     saveState();
+     renderSalesOrders91();
+     close();
+
+     try{
+       if(typeof miRpc==='function'){
+         await miRpc('ordexa_spgs_set_invoice_details',{
+           p_session_token:state.userSessionToken||'',
+           p_sales_order_id:so.id,
+           p_sales_order_no:so.soNo,
+           p_invoice_no:cleanInv,
+           p_invoiced_company:company,
+           p_user_name:currentUser?.display||'Staff'
+         });
+         toast(`✅ Invoice #${cleanInv} synced to database!`);
+       }else{
+         toast(`✅ Invoice #${cleanInv} saved`);
+       }
+     }catch(e){
+       console.warn('RPC sync notice:',e);
+       toast(`Invoice #${cleanInv} saved locally`);
+     }
+   };
  };
 
  const access91=applyUserAccess;applyUserAccess=function(){access91();const b=document.querySelector('[data-view="salesorders"]');if(b)b.style.display=hasPerm('sales_orders')?'inline-block':'none'};
