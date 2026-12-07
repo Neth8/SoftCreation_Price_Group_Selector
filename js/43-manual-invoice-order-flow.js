@@ -1523,6 +1523,190 @@ function miRenderInvoice(inv,hostId){
 
   const comp = MI_COMPANIES[inv.company] || MI_COMPANIES.softcreation;
 
+  /* ---------- Translanka Nexus (Pvt) Ltd — RouteX Sales Invoice PDF Layout ---------- */
+  if (comp.key === 'translanka') {
+    const fmtLongDate = (s) => {
+      if (!s) return new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const d = new Date(s + 'T00:00:00');
+      if (isNaN(d.getTime())) return miFmtDate(s);
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    };
+    const fmtDetailDate = (s) => {
+      const base = s ? new Date(s + 'T00:00:00') : new Date();
+      if (isNaN(base.getTime())) return miFmtDate(s);
+      return base.toLocaleDateString('en-US');
+    };
+    const isDue = bal > 0.005;
+    const isPartial = isDue && paid > 0.005;
+    const customerSubtitle = [
+      rawAddress ? rawAddress.replace(/\n/g, ', ') : '',
+      inv.customerPhone ? `Tel: ${inv.customerPhone}` : '',
+      !rawAddress && !inv.customerPhone ? `${inv.paymentMode || 'Cash / Walk-in Billing Customer'}` : ''
+    ].filter(Boolean).join(' • ');
+
+    const tlRowsPerFinalPage = 11;
+    const tlRowsPerContPage = 19;
+    const tlPages = [];
+    if (items.length <= tlRowsPerFinalPage) {
+      tlPages.push(items);
+    } else {
+      const rem = items.slice();
+      while (rem.length > tlRowsPerFinalPage) {
+        const take = Math.min(tlRowsPerContPage, rem.length - tlRowsPerFinalPage);
+        tlPages.push(rem.splice(0, Math.max(1, take)));
+      }
+      tlPages.push(rem);
+    }
+    const tlPageCount = Math.max(1, tlPages.length);
+
+    host.innerHTML = tlPages.map((pItems, idx) => {
+      const isLast = idx === tlPageCount - 1;
+      const rowsHtml = pItems.map((it) => {
+        const uPrice = inv.vatEnabled ? miNum(it.unitPrice) / 1.18 : miNum(it.unitPrice);
+        const lineTotal = miNum(it.qty) * uPrice;
+        const label = [it.desc || '', it.code ? `(${it.code})` : ''].filter(Boolean).join(' ');
+        return `
+          <tr style="border-bottom:1px solid #f1f5f9;">
+            <td style="padding:8pt 10pt;font-size:8.8pt;color:#1e293b;font-weight:500;">${miEsc(label)}</td>
+            <td style="padding:8pt 8pt;font-size:8.8pt;color:#1e293b;text-align:center;">${miNum(it.qty).toLocaleString('en-US',{maximumFractionDigits:3})}</td>
+            <td style="padding:8pt 10pt;font-size:8.8pt;color:#1e293b;text-align:right;">Rs ${miMoney(uPrice)}</td>
+            <td style="padding:8pt 10pt;font-size:8.8pt;color:#1e293b;text-align:right;font-weight:600;">Rs ${miMoney(lineTotal)}</td>
+          </tr>`;
+      }).join('') || `<tr><td colspan="4" style="padding:14pt;text-align:center;color:#94a3b8;font-size:9pt;">No invoice items added</td></tr>`;
+
+      return `
+        <div class="mi-invoice-page mi-invoice-print-page mi-tl-routex-page" data-page="${idx + 1}" style="width:595pt;height:842pt;background:#ffffff;color:#0f172a;box-sizing:border-box;padding:34pt 38pt 26pt 38pt;font-family:'Inter','Segoe UI',Arial,sans-serif;display:flex;flex-direction:column;position:relative;overflow:hidden;">
+          <!-- Header -->
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:14pt;">
+            <div style="display:flex;align-items:center;gap:12pt;">
+              <img src="assets/icons/translankanexus.png" alt="Translanka Nexus" style="height:48pt;width:auto;object-fit:contain;">
+              <div style="font-size:13.5pt;font-weight:800;color:#0f172a;letter-spacing:0.2pt;">TRANSLANKA NEXUS (PVT) LTD</div>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:15pt;font-weight:800;color:#0f172a;letter-spacing:0.4pt;">SALES INVOICE</div>
+              <div style="font-size:9.5pt;font-weight:700;color:#ea580c;margin-top:2pt;">${miEsc(inv.invoiceNo || '')}</div>
+              <div style="font-size:8.5pt;color:#64748b;margin-top:2pt;">Date: ${miEsc(fmtLongDate(inv.invoiceDate))}</div>
+            </div>
+          </div>
+
+          <!-- Two-tone Orange / Slate Divider -->
+          <div style="display:flex;height:2.5pt;margin:16pt 0 22pt 0;border-radius:2pt;overflow:hidden;">
+            <div style="width:16%;background:#f97316;"></div>
+            <div style="flex:1;background:#e2e8f0;"></div>
+          </div>
+
+          <!-- Bill To & Invoice Details Cards -->
+          <div style="display:flex;gap:14pt;margin-bottom:14pt;">
+            <div style="flex:1;border:1px solid #cbd5e1;border-radius:9pt;padding:12pt 14pt 12pt 18pt;position:relative;min-height:82pt;background:#ffffff;">
+              <div style="position:absolute;left:5pt;top:8pt;bottom:8pt;width:3.5pt;background:#f97316;border-radius:3pt;"></div>
+              <div style="font-size:8pt;font-weight:700;color:#64748b;letter-spacing:0.5pt;">BILL TO</div>
+              <div style="font-size:11pt;font-weight:800;color:#334155;margin-top:4pt;text-transform:uppercase;">${miEsc(inv.customerName || 'Walk-in Customer')}</div>
+              <div style="font-size:8.5pt;color:#64748b;margin-top:4pt;line-height:1.45;">${miEsc(customerSubtitle)}</div>
+              ${inv.customerTIN ? `<div style="font-size:8pt;color:#64748b;margin-top:3pt;">TIN: ${miEsc(inv.customerTIN)}</div>` : ''}
+            </div>
+
+            <div style="flex:1;background:#f8fafc;border:1px solid #cbd5e1;border-radius:9pt;padding:12pt 14pt;min-height:82pt;display:flex;flex-direction:column;justify-content:space-between;">
+              <div>
+                <div style="font-size:8pt;font-weight:700;color:#64748b;letter-spacing:0.5pt;margin-bottom:6pt;">INVOICE DETAILS</div>
+                <div style="display:flex;justify-content:space-between;font-size:8.6pt;margin-bottom:4pt;">
+                  <span style="color:#475569;">Date:</span>
+                  <strong style="color:#0f172a;">${miEsc(fmtDetailDate(inv.invoiceDate))}</strong>
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:8.6pt;">
+                  <span style="color:#475569;">Invoice Total:</span>
+                  <strong style="color:#0f172a;">Rs ${miMoney(total)}</strong>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6pt;margin-top:8pt;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:6pt;">
+                  ${isDue ? `
+                    <span style="display:inline-block;padding:3pt 9pt;border-radius:4pt;font-size:7.5pt;font-weight:800;background:#fef9c3;border:1.2pt solid #facc15;color:#854d0e;">DUE SALE</span>
+                    <span style="display:inline-block;padding:3.5pt 9pt;border-radius:4pt;font-size:7.5pt;font-weight:800;background:${isPartial ? '#d97706' : '#ef4444'};color:#ffffff;">${isPartial ? 'PARTIAL DUE' : 'UNPAID DUE'}</span>
+                  ` : `
+                    <span style="display:inline-block;padding:3pt 9pt;border-radius:4pt;font-size:7.5pt;font-weight:800;background:#dcfce7;border:1.2pt solid #22c55e;color:#166534;">PAID SALE</span>
+                    <span style="display:inline-block;padding:3.5pt 9pt;border-radius:4pt;font-size:7.5pt;font-weight:800;background:#16a34a;color:#ffffff;">PAID IN FULL</span>
+                  `}
+                </div>
+                <div style="font-size:8.3pt;font-weight:700;color:${isDue ? '#e11d48' : '#16a34a'};">
+                  ${isDue ? `Due: Rs ${miMoney(bal)}` : `Paid: Rs ${miMoney(paid || total)}`}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Items Table -->
+          <table style="width:100%;border-collapse:collapse;margin-top:4pt;">
+            <thead>
+              <tr style="background:#e2e8f0;">
+                <th style="padding:7.5pt 10pt;font-size:8.5pt;font-weight:800;color:#1e293b;text-align:left;border-top-left-radius:5pt;border-bottom-left-radius:5pt;width:54%;">PRODUCT</th>
+                <th style="padding:7.5pt 8pt;font-size:8.5pt;font-weight:800;color:#1e293b;text-align:center;width:12%;">QTY</th>
+                <th style="padding:7.5pt 10pt;font-size:8.5pt;font-weight:800;color:#1e293b;text-align:right;width:17%;">UNIT PRICE</th>
+                <th style="padding:7.5pt 10pt;font-size:8.5pt;font-weight:800;color:#1e293b;text-align:right;border-top-right-radius:5pt;border-bottom-right-radius:5pt;width:17%;">TOTAL</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+
+          ${!isLast ? `<div style="margin-top:12pt;text-align:right;font-size:8.5pt;color:#64748b;font-style:italic;">Continued on page ${idx + 2} of ${tlPageCount}...</div>` : ''}
+
+          ${isLast ? `
+            <!-- Dark Navy Summary Card -->
+            <div style="margin-top:16pt;margin-left:auto;width:248pt;">
+              <div style="background:#0f172a;color:#f8fafc;border-radius:9pt;padding:12pt 16pt;">
+                <div style="display:flex;justify-content:space-between;font-size:8.8pt;margin-bottom:6pt;">
+                  <span style="color:#cbd5e1;">SUBTOTAL</span>
+                  <span style="font-weight:600;">Rs ${miMoney(subtotal)}</span>
+                </div>
+                ${inv.vatEnabled ? `
+                <div style="display:flex;justify-content:space-between;font-size:8.8pt;margin-bottom:6pt;">
+                  <span style="color:#cbd5e1;">VAT (18%)</span>
+                  <span style="font-weight:600;">Rs ${miMoney(vat)}</span>
+                </div>` : `
+                <div style="display:flex;justify-content:space-between;font-size:8.8pt;margin-bottom:6pt;">
+                  <span style="color:#cbd5e1;">ITEM DISCOUNTS</span>
+                  <span style="font-weight:600;">- Rs 0.00</span>
+                </div>`}
+                ${delivery > 0 ? `
+                <div style="display:flex;justify-content:space-between;font-size:8.8pt;margin-bottom:6pt;">
+                  <span style="color:#cbd5e1;">DELIVERY CHARGES</span>
+                  <span style="font-weight:600;">Rs ${miMoney(delivery)}</span>
+                </div>` : `
+                <div style="display:flex;justify-content:space-between;font-size:8.8pt;margin-bottom:6pt;">
+                  <span style="color:#cbd5e1;">BILL DISCOUNT</span>
+                  <span style="font-weight:600;">- Rs 0.00</span>
+                </div>`}
+                <div style="display:flex;justify-content:space-between;font-size:9.3pt;font-weight:800;margin-bottom:6pt;padding-top:4pt;border-top:1px solid rgba(255,255,255,0.12);">
+                  <span>TOTAL</span>
+                  <span>Rs ${miMoney(total)}</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:8.8pt;">
+                  <span style="color:#cbd5e1;">PAID</span>
+                  <span style="font-weight:600;">Rs ${miMoney(paid)}</span>
+                </div>
+              </div>
+              <div style="text-align:right;margin-top:9pt;font-size:10.5pt;font-weight:800;color:${isDue ? '#e11d48' : '#16a34a'};">
+                ${isDue ? `Remaining due: Rs ${miMoney(bal)}` : 'Paid in full'}
+              </div>
+            </div>
+            ${inv.additionalInfo ? `<div style="margin-top:10pt;font-size:8.2pt;color:#475569;"><b>Note:</b> ${miEsc(inv.additionalInfo)}</div>` : ''}
+          ` : ''}
+
+          <!-- Bottom Signatures & Footer -->
+          <div style="margin-top:auto;padding-top:24pt;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:0 12pt;">
+              <div style="width:155pt;border-top:1px dashed #94a3b8;padding-top:6pt;text-align:center;font-size:9pt;font-weight:700;color:#1e293b;">Checked by</div>
+              <div style="width:155pt;border-top:1px dashed #94a3b8;padding-top:6pt;text-align:center;font-size:9pt;font-weight:700;color:#1e293b;">Received by</div>
+            </div>
+            <div style="border-top:1px solid #e2e8f0;margin-top:26pt;padding-top:8pt;display:flex;justify-content:space-between;align-items:center;font-size:8.3pt;color:#94a3b8;">
+              <div><strong style="color:#0f172a;">RouteX</strong> · Delivery Console &amp; Business Management</div>
+              ${tlPageCount > 1 ? `<div>Page ${idx + 1} of ${tlPageCount}</div>` : ''}
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+    return;
+  }
+
   const supplierBlock=`
     <div class="mi-dyn-party-cell mi-dyn-supplier">
       <div class="mi-dyn-kv"><span>Supplier's TIN</span><i>:</i><b>${miEsc(comp.tin)}</b></div>
