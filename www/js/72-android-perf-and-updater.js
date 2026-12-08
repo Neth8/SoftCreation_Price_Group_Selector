@@ -1,0 +1,288 @@
+/* SoftCreation SPGS v1.1.31 — Android Performance, Login Stability & Native In-App APK Updater */
+(function () {
+  'use strict';
+
+  const SPGS_APK_VERSION = '1.1.31';
+  const SPGS_GITHUB_REPO = 'Neth8/SoftCreation_Price_Group_Selector';
+  const isCapacitorNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  const isAndroid = isCapacitorNative || /Android/i.test(navigator.userAgent || '');
+
+  if (isAndroid) {
+    document.documentElement.classList.add('spgs-android-app');
+  }
+
+  /* -------------------------------------------------------------------------
+   * 1. localStorage 5MB Quota Guard + IndexedDB Async Mirror (Fixes Android login/save bugs)
+   * ------------------------------------------------------------------------- */
+  let idbPromise = null;
+  function getIdb() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open('spgs_idb_cache_v1', 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return idbPromise;
+  }
+
+  function idbSet(key, val) {
+    getIdb().then((db) => {
+      if (!db) return;
+      try {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(val, key);
+      } catch (_) {}
+    });
+  }
+
+  try {
+    const origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      try {
+        return origSetItem.call(this, k, v);
+      } catch (err) {
+        if (this === window.localStorage && (err?.name === 'QuotaExceededError' || err?.code === 22)) {
+          // Persist full value safely to IndexedDB and store a lean copy in localStorage
+          idbSet(String(k), String(v));
+          try {
+            const stripped = String(v).replace(/data:[^"']{4000,}/g, '');
+            return origSetItem.call(this, k, stripped);
+          } catch (_) {
+            console.warn('[SPGS Android] localStorage quota exceeded; mirrored safely to IndexedDB for key:', k);
+            return;
+          }
+        }
+        throw err;
+      }
+    };
+  } catch (_) {}
+
+  /* -------------------------------------------------------------------------
+   * 2. Hardened Login UX (Instant feedback, prevents double-tap freezes on Android)
+   * ------------------------------------------------------------------------- */
+  function patchLoginUx() {
+    const passInput = document.getElementById('loginPass');
+    if (passInput && !passInput.dataset.spgsEnterBound) {
+      passInput.dataset.spgsEnterBound = '1';
+      passInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && typeof window.loginUser === 'function') {
+          e.preventDefault();
+          window.loginUser();
+        }
+      });
+    }
+
+    if (typeof window.loginUser === 'function' && !window.loginUser.__spgsHardened) {
+      const origLogin = window.loginUser;
+      let loggingIn = false;
+      const wrappedLogin = async function () {
+        if (loggingIn) return;
+        loggingIn = true;
+        const btn = document.querySelector('#loginScreen .actions .btn.primary');
+        const prevText = btn ? btn.textContent : 'Login';
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Signing in...';
+        }
+        try {
+          return await Promise.resolve(origLogin.apply(this, arguments));
+        } catch (err) {
+          console.error('[SPGS Login] Error:', err);
+          const errEl = document.getElementById('loginError');
+          if (errEl) errEl.textContent = 'Login failed: ' + (err?.message || err);
+        } finally {
+          loggingIn = false;
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = prevText || 'Login';
+          }
+        }
+      };
+      wrappedLogin.__spgsHardened = true;
+      window.loginUser = wrappedLogin;
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+   * 3. Native Android In-App APK Updater (GitHub Releases -> Native FileProvider)
+   * ------------------------------------------------------------------------- */
+  function compareSemver(a, b) {
+    const pa = String(a || '').replace(/^v/i, '').split('+')[0].split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '').replace(/^v/i, '').split('+')[0].split('.').map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+      const va = pa[i] || 0;
+      const vb = pb[i] || 0;
+      if (va !== vb) return va > vb ? 1 : -1;
+    }
+    return 0;
+  }
+
+  async function fetchLatestSpgsRelease() {
+    const res = await fetch(`https://api.github.com/repos/${SPGS_GITHUB_REPO}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
+    const data = await res.json();
+    const tag = String(data.tag_name || '').trim();
+    const version = tag.replace(/^v/i, '');
+    const notes = String(data.body || '').trim();
+    const htmlUrl = String(data.html_url || `https://github.com/${SPGS_GITHUB_REPO}/releases`);
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    const apkAsset = assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.apk'));
+    return {
+      tag: tag || `v${SPGS_APK_VERSION}`,
+      version: version || SPGS_APK_VERSION,
+      notes,
+      htmlUrl,
+      apkUrl: apkAsset?.browser_download_url || '',
+      apkName: apkAsset?.name || `SoftCreation-SPGS-${tag || 'latest'}.apk`,
+      hasUpdate: version ? compareSemver(version, SPGS_APK_VERSION) > 0 : false,
+    };
+  }
+
+  window.spgsOpenAppUpdater = async function () {
+    let modal = document.getElementById('spgsApkUpdaterModal');
+    if (modal) modal.remove();
+
+    modal = document.createElement('div');
+    modal.id = 'spgsApkUpdaterModal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.58);z-index:999999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    modal.innerHTML = `
+      <div style="background:#fff;color:#0f172a;border-radius:18px;max-width:420px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3);overflow:hidden;font-family:inherit">
+        <div style="background:linear-gradient(135deg,#087f83,#065f63);color:#fff;padding:15px 18px;display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div style="font-size:10px;font-weight:800;letter-spacing:1px;opacity:.85">ANDROID APP UPDATER</div>
+            <div style="font-size:15px;font-weight:800">SoftCreation SPGS v${SPGS_APK_VERSION}</div>
+          </div>
+          <button id="spgsUpdClose" type="button" style="background:transparent;border:none;color:#fff;font-size:20px;cursor:pointer">✕</button>
+        </div>
+        <div id="spgsUpdBody" style="padding:18px;font-size:13px;line-height:1.5">
+          Checking GitHub Releases for the latest SPGS APK...
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#spgsUpdClose').onclick = () => modal.remove();
+
+    const body = modal.querySelector('#spgsUpdBody');
+    try {
+      const info = await fetchLatestSpgsRelease();
+      body.innerHTML = `
+        <div style="padding:11px 12px;border-radius:12px;background:${info.hasUpdate ? '#e0f2fe' : '#dcfce7'};border:1px solid ${info.hasUpdate ? '#7dd3fc' : '#86efac'};margin-bottom:12px">
+          <div style="font-weight:800;color:${info.hasUpdate ? '#0369a1' : '#166534'}">
+            ${info.hasUpdate ? `New update available: ${info.tag}` : `You are up to date (v${SPGS_APK_VERSION})`}
+          </div>
+          <div style="font-size:12px;color:#475569;margin-top:2px">Installed: v${SPGS_APK_VERSION} • Latest: ${info.tag}</div>
+        </div>
+        ${info.notes ? `<div style="font-weight:700;font-size:12px;margin-bottom:4px">Release Notes:</div><div style="font-size:12px;color:#475569;max-height:130px;overflow:auto;white-space:pre-wrap;margin-bottom:12px">${info.notes.replace(/</g, '&lt;')}</div>` : ''}
+        <div id="spgsUpdProgWrap" style="display:none;margin-bottom:12px">
+          <div style="height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden">
+            <div id="spgsUpdProgBar" style="height:100%;width:0%;background:#087f83;transition:width .18s"></div>
+          </div>
+          <div id="spgsUpdProgText" style="font-size:11.5px;font-weight:700;color:#087f83;margin-top:5px">Starting download...</div>
+        </div>
+        <div id="spgsUpdErr" style="display:none;color:#dc2626;font-size:12px;font-weight:600;margin-bottom:10px"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button id="spgsUpdCancel" type="button" class="btn ghost sm">Close</button>
+          <button id="spgsUpdInstall" type="button" class="btn primary sm" style="background:#087f83;color:#fff;padding:8px 14px;border-radius:10px;font-weight:800">
+            ${info.hasUpdate ? 'Download & Install Update' : `Reinstall ${info.tag}`}
+          </button>
+        </div>`;
+
+      body.querySelector('#spgsUpdCancel').onclick = () => modal.remove();
+      const installBtn = body.querySelector('#spgsUpdInstall');
+      installBtn.onclick = async () => {
+        if (!info.apkUrl) {
+          window.open(info.htmlUrl, '_blank');
+          return;
+        }
+        const plugin = window.Capacitor?.Plugins?.SpgsUpdater;
+        if (!plugin) {
+          window.open(info.apkUrl, '_blank');
+          return;
+        }
+        const progWrap = body.querySelector('#spgsUpdProgWrap');
+        const progBar = body.querySelector('#spgsUpdProgBar');
+        const progText = body.querySelector('#spgsUpdProgText');
+        const errBox = body.querySelector('#spgsUpdErr');
+        progWrap.style.display = 'block';
+        errBox.style.display = 'none';
+        installBtn.disabled = true;
+        installBtn.textContent = 'Downloading...';
+
+        let listener = null;
+        try {
+          if (typeof plugin.addListener === 'function') {
+            listener = await plugin.addListener('downloadProgress', (ev) => {
+              const pct = Number(ev?.percent || 0);
+              progBar.style.width = `${pct}%`;
+              progText.textContent = `Downloading... ${pct}% (${ev?.mbDone || '0'} / ${ev?.mbTotal || '?'} MB)`;
+            });
+          }
+          const res = await plugin.downloadAndInstall({ url: info.apkUrl, fileName: info.apkName });
+          if (res?.status === 'PERMISSION_REQUIRED') {
+            progText.textContent = 'Enable "Allow from this source" for SoftCreation SPGS, then tap Download & Install again.';
+            installBtn.disabled = false;
+            installBtn.textContent = 'Install Update';
+          } else {
+            progBar.style.width = '100%';
+            progText.textContent = 'Installer opened! Follow the Android prompt to finish updating.';
+            installBtn.disabled = false;
+            installBtn.textContent = 'Install Again';
+          }
+        } catch (e) {
+          errBox.style.display = 'block';
+          errBox.textContent = String(e?.message || e);
+          installBtn.disabled = false;
+          installBtn.textContent = 'Retry Update';
+        } finally {
+          try { listener?.remove?.(); } catch (_) {}
+        }
+      };
+    } catch (e) {
+      body.innerHTML = `<div style="color:#dc2626;font-weight:600;margin-bottom:12px">Could not check updates: ${String(e?.message || e)}</div>
+        <div style="text-align:right"><button id="spgsUpdErrClose" class="btn ghost sm">Close</button></div>`;
+      body.querySelector('#spgsUpdErrClose').onclick = () => modal.remove();
+    }
+  };
+
+  function injectAndroidUpdateButton() {
+    if (!isCapacitorNative) return;
+    const actions = document.querySelector('.topbar-actions');
+    if (!actions || document.getElementById('spgsApkUpdateBtn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'spgsApkUpdateBtn';
+    btn.type = 'button';
+    btn.title = 'Check for SPGS Android App Update';
+    btn.style.cssText = 'position:relative;display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:10px;border:1px solid rgba(8,127,131,.35);background:rgba(8,127,131,.1);color:#087f83;font-size:12px;font-weight:800;cursor:pointer;';
+    btn.innerHTML = '<span>⬇</span><span>Update</span><span id="spgsUpdDot" style="display:none;position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:#ef4444;border:1.5px solid #fff"></span>';
+    btn.onclick = () => window.spgsOpenAppUpdater();
+    actions.insertBefore(btn, actions.firstChild);
+
+    // Silent background check 4s after launch
+    setTimeout(async () => {
+      try {
+        const info = await fetchLatestSpgsRelease();
+        const dot = document.getElementById('spgsUpdDot');
+        if (dot && info.hasUpdate) dot.style.display = 'block';
+      } catch (_) {}
+    }, 4000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      patchLoginUx();
+      injectAndroidUpdateButton();
+    });
+  } else {
+    patchLoginUx();
+    injectAndroidUpdateButton();
+  }
+})();
