@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const SPGS_APK_VERSION = '1.1.31';
+  const SPGS_APK_VERSION = '1.1.32';
   const SPGS_GITHUB_REPO = 'Neth8/SoftCreation_Price_Group_Selector';
   const isCapacitorNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   const isAndroid = isCapacitorNative || /Android/i.test(navigator.userAgent || '');
@@ -255,23 +255,25 @@
 
   function injectAndroidUpdateButton() {
     if (!isCapacitorNative) return;
-    const actions = document.querySelector('.topbar-actions');
-    if (!actions || document.getElementById('spgsApkUpdateBtn')) return;
-    const btn = document.createElement('button');
-    btn.id = 'spgsApkUpdateBtn';
-    btn.type = 'button';
-    btn.title = 'Check for SPGS Android App Update';
-    btn.style.cssText = 'position:relative;display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:10px;border:1px solid rgba(8,127,131,.35);background:rgba(8,127,131,.1);color:#087f83;font-size:12px;font-weight:800;cursor:pointer;';
-    btn.innerHTML = '<span>⬇</span><span>Update</span><span id="spgsUpdDot" style="display:none;position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:#ef4444;border:1.5px solid #fff"></span>';
-    btn.onclick = () => window.spgsOpenAppUpdater();
-    actions.insertBefore(btn, actions.firstChild);
+    const menuBtn = document.getElementById('profileAppUpdateBtn');
+    if (menuBtn) {
+      menuBtn.style.display = 'flex';
+    }
+    const profileBtn = document.getElementById('userProfileBtn');
 
     // Silent background check 4s after launch
     setTimeout(async () => {
       try {
         const info = await fetchLatestSpgsRelease();
         const dot = document.getElementById('spgsUpdDot');
-        if (dot && info.hasUpdate) dot.style.display = 'block';
+        if (dot && info.hasUpdate) dot.style.display = 'inline-block';
+        if (profileBtn && info.hasUpdate && !document.getElementById('spgsProfileUpdPip')) {
+          profileBtn.style.position = 'relative';
+          const pip = document.createElement('span');
+          pip.id = 'spgsProfileUpdPip';
+          pip.style.cssText = 'position:absolute;top:2px;right:2px;width:9px;height:9px;border-radius:50%;background:#ef4444;border:1.5px solid #fff;pointer-events:none;';
+          profileBtn.appendChild(pip);
+        }
       } catch (_) {}
     }, 4000);
   }

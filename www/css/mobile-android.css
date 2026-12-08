@@ -520,3 +520,8 @@ html.spgs-android-app .view {
 html.spgs-android-app .table tr {
   contain: layout style;
 }
+
+/* Keep Android APK topbar clean: Printers & App Update live inside Profile menu */
+html.spgs-android-app #printerHubBtnV1124 {
+  display: none !important;
+}

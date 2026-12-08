@@ -134,6 +134,10 @@
                 onclick="showView('admin');closeProfileMenu()"><span>⚙</span> Admin Panel</button>
               <button type="button" class="profile-menu-item" id="profileSettingsBtn"
                 onclick="showView('settings');closeProfileMenu()"><span>◫</span> Settings</button>
+              <button type="button" class="profile-menu-item" id="profilePrintersBtn"
+                onclick="closeProfileMenu();openPrinterHubV1124()"><span>🖨</span> Printers</button>
+              <button type="button" class="profile-menu-item" id="profileAppUpdateBtn" style="display:none"
+                onclick="closeProfileMenu();if(typeof spgsOpenAppUpdater==='function')spgsOpenAppUpdater()"><span>⬇</span> App Update <span id="spgsUpdDot" style="display:none;margin-left:auto;padding:1px 6px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;font-weight:800">NEW</span></button>
               <div class="profile-menu-sep"></div>
               <button type="button" class="profile-menu-item danger"
                 onclick="closeProfileMenu();logoutUser()"><span>↪</span> Sign out</button>
