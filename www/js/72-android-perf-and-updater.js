@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const SPGS_APK_VERSION = '1.1.32';
+  const SPGS_APK_VERSION = '1.1.33';
   const SPGS_GITHUB_REPO = 'Neth8/SoftCreation_Price_Group_Selector';
   const isCapacitorNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   const isAndroid = isCapacitorNative || /Android/i.test(navigator.userAgent || '');
@@ -278,13 +278,44 @@
     }, 4000);
   }
 
+  /* -------------------------------------------------------------------------
+   * 4. Ensure every dynamically rendered table scrolls horizontally on mobile
+   * ------------------------------------------------------------------------- */
+  function ensureMobileTableScrolling() {
+    if (!isAndroid && window.innerWidth > 1024) return;
+    const fixTables = () => {
+      document.querySelectorAll('.view table, .panel table, .modal table').forEach((tbl) => {
+        const parent = tbl.parentElement;
+        if (!parent || parent.dataset.spgsScrollOk) return;
+        parent.dataset.spgsScrollOk = '1';
+        parent.style.overflowX = 'auto';
+        parent.style.webkitOverflowScrolling = 'touch';
+        parent.style.maxWidth = '100%';
+      });
+    };
+    fixTables();
+    let timer = null;
+    try {
+      const obs = new MutationObserver(() => {
+        if (timer) return;
+        timer = setTimeout(() => {
+          timer = null;
+          fixTables();
+        }, 120);
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    } catch (_) {}
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       patchLoginUx();
       injectAndroidUpdateButton();
+      ensureMobileTableScrolling();
     });
   } else {
     patchLoginUx();
     injectAndroidUpdateButton();
+    ensureMobileTableScrolling();
   }
 })();
