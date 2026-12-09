@@ -343,33 +343,22 @@
       addPane.insertBefore(box, addPane.firstChild);
     }
 
-    // Identify currently open product group from the JBR modal title/identity
+    // Identify currently open product group reliably from hidden #jbrProductKeyV1055 (fallback to modal meta text)
+    const encodedKey = (document.getElementById('jbrProductKeyV1055')?.value || '').trim();
+    let decodedKey = '';
+    try { decodedKey = encodedKey ? decodeURIComponent(encodedKey) : ''; } catch (_) { decodedKey = encodedKey; }
     const idText = (document.getElementById('jbrViewProductIdentityV1055')?.textContent || document.getElementById('jbrModalMetaV1055')?.textContent || '').trim();
     const groups = typeof window.productionProductGroupsV103 === 'function' ? window.productionProductGroupsV103() : [];
-    const curGroup = groups.find((g) => idText.includes(g.size) && idText.includes(g.material)) || null;
+    const curGroup =
+      (decodedKey ? groups.find((g) => String(g.key) === decodedKey) : null) ||
+      groups.find((g) => idText.includes(g.size) && idText.includes(g.material)) ||
+      null;
     if (!curGroup) {
       box.innerHTML = '<div class="small">Open a product JBR In tab to pull from reusable Semi-Cut JBRs.</div>';
       return;
     }
 
-    box.innerHTML = '<div class="small">Checking reusable Semi-Cut JBRs for ' + escH(curGroup.material) + '...</div>';
-    let pool = [];
-    try {
-      pool = await fetchReusableSemiCutJbrs(curGroup.material);
-    } catch (e) {
-      box.innerHTML = `<div class="small">Could not load Semi-Cut JBRs: ${escH(e?.message || e)}</div>`;
-      return;
-    }
-
-    if (!pool.length) {
-      box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <span class="small">No reusable Semi-Cut <b>${escH(curGroup.material)}</b> JBRs available in pool.</span>
-        <button type="button" class="btn ghost sm" onclick="window.openFactoryJbrPoolModalV1136()">+ Add JBR to Pool</button>
-      </div>`;
-      return;
-    }
-
-    // Parse product dimensions & UP layout
+    // Parse product dimensions & UP layout early so we can filter & prioritize relevant JBRs
     const dims = String(curGroup.size || '').match(/\d+(?:\.\d+)?/g) || [];
     const labelW = num(dims[0] || 50);
     const labelH = num(dims[1] || 30);
@@ -378,6 +367,36 @@
     const pcsPerRoll = Math.max(1, num(curGroup.pcs || 1000));
     const gapMm = 3;
     const pitchMm = labelH + gapMm;
+    const sizeToken = `${labelW}x${labelH}`.toLowerCase();
+
+    box.innerHTML = '<div class="small">Checking relevant Semi-Cut JBRs for ' + escH(curGroup.size) + ' • ' + escH(curGroup.material) + '...</div>';
+    let pool = [];
+    try {
+      const allMat = await fetchReusableSemiCutJbrs(curGroup.material);
+      // Keep JBRs wide enough to fit at least 1 label across (or unspecified width), and rank exact size matches first
+      pool = allMat
+        .filter((r) => {
+          const w = num(r.jbr_width_mm);
+          return w <= 0 || labelW <= 0 || w >= labelW;
+        })
+        .map((r) => {
+          const ps = String(r.product_size || '').toLowerCase().replace(/\s*mm/g, '').replace(/\s+/g, '');
+          const exactSize = Boolean(labelW > 0 && labelH > 0 && (ps.includes(sizeToken) || ps.includes(`${labelW}×${labelH}`)));
+          return { ...r, _exactSize: exactSize };
+        })
+        .sort((a, b) => Number(b._exactSize) - Number(a._exactSize) || b._remM - a._remM);
+    } catch (e) {
+      box.innerHTML = `<div class="small">Could not load Semi-Cut JBRs: ${escH(e?.message || e)}</div>`;
+      return;
+    }
+
+    if (!pool.length) {
+      box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="small">No relevant Semi-Cut <b>${escH(curGroup.material)}</b> JBRs available for <b>${escH(curGroup.size)}</b>.</span>
+        <button type="button" class="btn ghost sm" onclick="window.openFactoryJbrPoolModalV1136()">+ Cut / Add Semi-Cut JBR</button>
+      </div>`;
+      return;
+    }
 
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
@@ -390,7 +409,7 @@
         <div class="field full">
           <label>Select Semi-Cut JBR (${pool.length} available)</label>
           <select id="semiCutSelectV1136">
-            ${pool.map((r) => `<option value="${escH(r.id)}">${escH(r._code)} • ${escH(r.material)} • ${fmtM(r.jbr_width_mm)}mm • ${fmtM(r._remM)}m left (${escH(r.product_size || 'Pool')})</option>`).join('')}
+            ${pool.map((r) => `<option value="${escH(r.id)}">${r._exactSize ? '★ ' : ''}${escH(r._code)} • ${escH(r.material)} • ${fmtM(r.jbr_width_mm)}mm • ${fmtM(r._remM)}m left (${escH(r.product_size || 'Pool')})</option>`).join('')}
           </select>
         </div>
         <div class="field">
@@ -525,6 +544,7 @@
         );
         try { await window.jbrRefreshProductBalanceV1121?.(curGroup.key, true); } catch (_) {}
         try { window.renderProductionProducts?.(); } catch (_) {}
+        try { window.openJbrInV1055?.(encodeURIComponent(curGroup.key)); } catch (_) {}
         attachSemiCutPickerToProductJbrModal();
       } catch (e) {
         window.toast?.('Semi-cut JBR allocation failed: ' + (e?.message || e));
@@ -547,12 +567,13 @@
         timer = setTimeout(() => {
           timer = null;
           injectProductsTopRightJbrBtn();
-          const jbrModal = document.getElementById('jbrModalV1055');
-          if (jbrModal && jbrModal.classList.contains('show') && !jbrModal.dataset.semiCutLoaded) {
-            jbrModal.dataset.semiCutLoaded = '1';
+          const jbrModal = document.getElementById('jbrInModalV1055') || document.getElementById('jbrModalV1055');
+          const curKey = (document.getElementById('jbrProductKeyV1055')?.value || '').trim();
+          if (jbrModal && jbrModal.classList.contains('show') && jbrModal.dataset.semiCutKey !== curKey) {
+            jbrModal.dataset.semiCutKey = curKey;
             attachSemiCutPickerToProductJbrModal();
           } else if (jbrModal && !jbrModal.classList.contains('show')) {
-            delete jbrModal.dataset.semiCutLoaded;
+            delete jbrModal.dataset.semiCutKey;
           }
         }, 160);
       }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
