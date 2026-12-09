@@ -2,9 +2,10 @@
 (function () {
   'use strict';
 
-  const SPGS_APK_VERSION = '1.1.35';
+  const SPGS_APK_VERSION = '1.1.37';
   const SPGS_GITHUB_REPO = 'Neth8/SoftCreation_Price_Group_Selector';
   const isCapacitorNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  const isDesktopElectron = !!(window.SpgsDesktopUpdater && typeof window.SpgsDesktopUpdater.downloadAndInstall === 'function');
   const isAndroid = isCapacitorNative || /Android/i.test(navigator.userAgent || '');
 
   if (isAndroid) {
@@ -137,6 +138,7 @@
     const htmlUrl = String(data.html_url || `https://github.com/${SPGS_GITHUB_REPO}/releases`);
     const assets = Array.isArray(data.assets) ? data.assets : [];
     const apkAsset = assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.apk'));
+    const exeAsset = assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.exe'));
     return {
       tag: tag || `v${SPGS_APK_VERSION}`,
       version: version || SPGS_APK_VERSION,
@@ -144,6 +146,8 @@
       htmlUrl,
       apkUrl: apkAsset?.browser_download_url || '',
       apkName: apkAsset?.name || `SoftCreation-SPGS-${tag || 'latest'}.apk`,
+      exeUrl: exeAsset?.browser_download_url || '',
+      exeName: exeAsset?.name || `SoftCreation-SPGS-Setup-${tag || 'latest'}.exe`,
       hasUpdate: version ? compareSemver(version, SPGS_APK_VERSION) > 0 : false,
     };
   }
@@ -159,13 +163,13 @@
       <div style="background:#fff;color:#0f172a;border-radius:18px;max-width:420px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3);overflow:hidden;font-family:inherit">
         <div style="background:linear-gradient(135deg,#087f83,#065f63);color:#fff;padding:15px 18px;display:flex;justify-content:space-between;align-items:center">
           <div>
-            <div style="font-size:10px;font-weight:800;letter-spacing:1px;opacity:.85">ANDROID APP UPDATER</div>
+            <div style="font-size:10px;font-weight:800;letter-spacing:1px;opacity:.85">${isDesktopElectron ? 'WINDOWS APP UPDATER' : 'ANDROID APP UPDATER'}</div>
             <div style="font-size:15px;font-weight:800">SoftCreation SPGS v${SPGS_APK_VERSION}</div>
           </div>
           <button id="spgsUpdClose" type="button" style="background:transparent;border:none;color:#fff;font-size:20px;cursor:pointer">✕</button>
         </div>
         <div id="spgsUpdBody" style="padding:18px;font-size:13px;line-height:1.5">
-          Checking GitHub Releases for the latest SPGS APK...
+          Checking GitHub Releases for the latest SPGS ${isDesktopElectron ? 'Windows installer' : 'APK'}...
         </div>
       </div>`;
     document.body.appendChild(modal);
@@ -199,6 +203,42 @@
       body.querySelector('#spgsUpdCancel').onclick = () => modal.remove();
       const installBtn = body.querySelector('#spgsUpdInstall');
       installBtn.onclick = async () => {
+        if (isDesktopElectron) {
+          if (!info.exeUrl) {
+            window.open(info.htmlUrl, '_blank');
+            return;
+          }
+          const progWrap = body.querySelector('#spgsUpdProgWrap');
+          const progBar = body.querySelector('#spgsUpdProgBar');
+          const progText = body.querySelector('#spgsUpdProgText');
+          const errBox = body.querySelector('#spgsUpdErr');
+          progWrap.style.display = 'block';
+          errBox.style.display = 'none';
+          installBtn.disabled = true;
+          installBtn.textContent = 'Downloading...';
+          let unsub = null;
+          try {
+            unsub = window.SpgsDesktopUpdater.onProgress((ev) => {
+              const pct = Number(ev?.percent || 0);
+              progBar.style.width = `${pct}%`;
+              progText.textContent = pct >= 100
+                ? 'Download complete! Installing update and restarting...'
+                : `Downloading... ${pct}% (${ev?.mbDone || '0'} / ${ev?.mbTotal || '?'} MB)`;
+            });
+            await window.SpgsDesktopUpdater.downloadAndInstall(info.exeUrl, info.exeName);
+            progBar.style.width = '100%';
+            progText.textContent = 'Installer started! SoftCreation SPGS will close and relaunch automatically.';
+          } catch (e) {
+            errBox.style.display = 'block';
+            errBox.textContent = String(e?.message || e);
+            installBtn.disabled = false;
+            installBtn.textContent = 'Retry Update';
+          } finally {
+            try { unsub?.(); } catch (_) {}
+          }
+          return;
+        }
+
         if (!info.apkUrl) {
           window.open(info.htmlUrl, '_blank');
           return;
@@ -254,7 +294,7 @@
   };
 
   function injectAndroidUpdateButton() {
-    if (!isCapacitorNative) return;
+    if (!isCapacitorNative && !isDesktopElectron) return;
     const menuBtn = document.getElementById('profileAppUpdateBtn');
     if (menuBtn) {
       menuBtn.style.display = 'flex';

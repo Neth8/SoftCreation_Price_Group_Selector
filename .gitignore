@@ -5,6 +5,10 @@ android/app/build/
 android/capacitor-cordova-android-plugins/build/
 *.apk
 *.aab
+*.exe
+desktop/node_modules/
+desktop/dist/
+desktop/www/
 *.jks
 *.keystore
 *.log
