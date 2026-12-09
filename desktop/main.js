@@ -322,8 +322,8 @@ ipcMain.handle('spgs-updater:download-and-install', async (event, { url, fileNam
 
   event.sender.send('spgs-updater:progress', { percent: 100, mbDone: 'Done', mbTotal: 'Done' });
 
-  // Launch NSIS installer silently and quit so it updates in-place and relaunches
-  const child = spawn(destPath, ['/S'], {
+  // Launch oneClick NSIS installer so it upgrades in-place and automatically relaunches the app
+  const child = spawn(destPath, ['--updated'], {
     detached: true,
     stdio: 'ignore',
     windowsHide: false,
@@ -331,8 +331,9 @@ ipcMain.handle('spgs-updater:download-and-install', async (event, { url, fileNam
   child.unref();
 
   setTimeout(() => {
-    app.quit();
-  }, 700);
+    try { staticServer?.close(); } catch (_) {}
+    app.exit(0);
+  }, 400);
 
   return { status: 'INSTALLING', path: destPath };
 });

@@ -753,6 +753,36 @@
       </div>`;
   }
 
+  window.setJbrRemainingV2026=async function(encodedKey,id){
+    if(currentUser?.role!=='admin'&&!hasPerm('production_manage'))return requirePerm('production_manage','update JBR remaining meters');
+    const g=jbrGroupV1055(encodedKey);if(!g)return;
+    const rows=await jbrLoadV1055(g.key,true);
+    const row=rows.find(x=>String(x.id)===String(id));
+    if(!row)return toast('JBR record not found');
+    const currentRem=Math.max(0,Number(row.remainingLengthM||0));
+    const raw=prompt(
+      `Set remaining fully die-cut meters for Slitter on ${row.code}\n(${g.size} • ${g.material} • ${money(row.jbrWidth)}mm)\n\nEnter remaining meters (0 to clear):`,
+      String(currentRem>0?currentRem:'')
+    );
+    if(raw===null)return;
+    const val=Number(String(raw).trim());
+    if(!Number.isFinite(val)||val<0)return toast('Enter a valid non-negative meter value');
+    const cleanRem=val<=0.5?0:Number(val.toFixed(3));
+    try{
+      await jbrFetchV1055(
+        `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&id=eq.${encodeURIComponent(id)}`,
+        {
+          method:'PATCH',
+          headers:{'Content-Type':'application/json','Prefer':'return=minimal'},
+          body:JSON.stringify({remaining_length_m:cleanRem,updated_at:new Date().toISOString()})
+        }
+      );
+      jbrCloudCacheV1055.delete(g.key);
+      await jbrRenderListV1055(g);
+      toast(cleanRem>0?`✅ ${row.code} remaining die-cut set to ${cleanRem} m for Slitter`:`${row.code} remaining meters cleared`);
+    }catch(e){toast(`Update failed: ${e.message}`)}
+  };
+
   async function jbrRenderListV1055(g){
     await jbrRenderRemainingPoolV2026(g);
     const entries=await jbrLoadV1055(g.key,true);
@@ -790,6 +820,7 @@
                 <td><span class="small">${esc(x.createdBy||'-')}<br>${x.createdAt?new Date(x.createdAt).toLocaleString():'-'}</span></td>
                 <td>
                   <div class="actions jbr-row-actions-v1055">
+                    <button class="btn ghost sm" type="button" onclick="setJbrRemainingV2026('${encodeURIComponent(g.key)}','${x.id}')">Set Remaining</button>
                     <button class="btn ghost sm" type="button" onclick="printJbrLabelV1055('${encodeURIComponent(g.key)}','${x.id}')">Print Label</button>
                     <button class="btn red sm" type="button" onclick="deleteJbrInV1055('${encodeURIComponent(g.key)}','${x.id}')">Delete</button>
                   </div>
