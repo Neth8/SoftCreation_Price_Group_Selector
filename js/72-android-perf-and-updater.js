@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const SPGS_APK_VERSION = '1.1.34';
+  const SPGS_APK_VERSION = '1.1.35';
   const SPGS_GITHUB_REPO = 'Neth8/SoftCreation_Price_Group_Selector';
   const isCapacitorNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   const isAndroid = isCapacitorNative || /Android/i.test(navigator.userAgent || '');
@@ -308,7 +308,7 @@
   }
 
   /* -------------------------------------------------------------------------
-   * 5. Two-Finger Pinch-to-Zoom on ALL PDF & Document Previews
+   * 5. Two-Finger Pinch-to-Zoom on ALL PDF & Document Previews (Real CSS Zoom)
    * ------------------------------------------------------------------------- */
   function initPdfPinchZoom() {
     const PREVIEW_SELECTOR = '.paperwrap, .viewer-paperwrap, #miPreviewHost, #miViewHost, .mi-view-wrap';
@@ -319,10 +319,13 @@
       wrap.style.position = wrap.style.position || 'relative';
       wrap.style.overflow = 'auto';
       wrap.style.webkitOverflowScrolling = 'touch';
+      wrap.style.display = 'block';
+      wrap.style.touchAction = 'pan-x pan-y';
 
-      const getTarget = () =>
-        wrap.querySelector('.sc-page-stack, .paper, .mi-invoice-page, iframe, img') ||
-        wrap.firstElementChild;
+      const getTargets = () => {
+        const list = [...wrap.children].filter((el) => !el.classList.contains('spgs-pdf-zoom-bar'));
+        return list;
+      };
 
       let scale = 1.0;
       let startDist = 0;
@@ -335,14 +338,14 @@
         bar = document.createElement('div');
         bar.className = 'spgs-pdf-zoom-bar';
         bar.style.cssText =
-          'position:sticky;top:6px;left:6px;z-index:25;display:inline-flex;align-items:center;gap:4px;' +
-          'padding:4px 7px;margin-bottom:8px;border-radius:999px;background:rgba(15,23,42,.82);color:#fff;' +
-          'font-size:11px;font-weight:800;box-shadow:0 4px 12px rgba(0,0,0,.22);user-select:none;';
+          'position:sticky;top:6px;left:6px;z-index:30;display:inline-flex;align-items:center;gap:4px;' +
+          'padding:4px 8px;margin-bottom:8px;border-radius:999px;background:rgba(15,23,42,.88);color:#fff;' +
+          'font-size:11px;font-weight:800;box-shadow:0 4px 12px rgba(0,0,0,.25);user-select:none;';
         bar.innerHTML =
-          '<button type="button" data-z="out" style="background:transparent;border:none;color:#fff;font-size:15px;font-weight:900;width:24px;height:24px;cursor:pointer;line-height:1">−</button>' +
-          '<span data-z="lbl" style="min-width:40px;text-align:center">100%</span>' +
-          '<button type="button" data-z="in" style="background:transparent;border:none;color:#fff;font-size:15px;font-weight:900;width:24px;height:24px;cursor:pointer;line-height:1">+</button>' +
-          '<button type="button" data-z="fit" style="background:rgba(255,255,255,.16);border:none;color:#fff;font-size:10px;font-weight:800;padding:3px 7px;border-radius:999px;cursor:pointer;margin-left:2px">Fit</button>';
+          '<button type="button" data-z="out" style="background:transparent;border:none;color:#fff;font-size:16px;font-weight:900;width:26px;height:26px;cursor:pointer;line-height:1">−</button>' +
+          '<span data-z="lbl" style="min-width:42px;text-align:center">100%</span>' +
+          '<button type="button" data-z="in" style="background:transparent;border:none;color:#fff;font-size:16px;font-weight:900;width:26px;height:26px;cursor:pointer;line-height:1">+</button>' +
+          '<button type="button" data-z="fit" style="background:rgba(255,255,255,.18);border:none;color:#fff;font-size:10.5px;font-weight:800;padding:4px 8px;border-radius:999px;cursor:pointer;margin-left:2px">Fit</button>';
         wrap.insertBefore(bar, wrap.firstChild);
       }
 
@@ -350,36 +353,34 @@
 
       function applyScale(nextScale) {
         scale = Math.max(0.35, Math.min(3.0, Number(nextScale) || 1));
-        const target = getTarget();
-        if (target && target !== bar) {
-          target.style.transformOrigin = 'top left';
-          target.style.transform = scale === 1 ? '' : `scale(${scale.toFixed(3)})`;
-          target.style.transition = 'none';
-          // Preserve scrollable footprint when zoomed
-          const baseW = target.offsetWidth || 794;
-          const baseH = target.offsetHeight || 1123;
-          if (scale !== 1) {
-            target.style.marginRight = `${Math.round(baseW * (scale - 1))}px`;
-            target.style.marginBottom = `${Math.round(baseH * (scale - 1))}px`;
-          } else {
-            target.style.marginRight = '';
-            target.style.marginBottom = '';
-          }
-        }
+        const targets = getTargets();
+        targets.forEach((t) => {
+          // Use native Chromium CSS zoom with !important so layout + scrollbox scale together cleanly
+          t.style.setProperty('zoom', scale.toFixed(3), 'important');
+          t.style.removeProperty('transform');
+          t.style.removeProperty('margin-right');
+          t.style.removeProperty('margin-bottom');
+        });
         if (lbl) lbl.textContent = `${Math.round(scale * 100)}%`;
       }
 
       function fitToWidth() {
-        const target = getTarget();
-        const availW = Math.max(240, wrap.clientWidth - 24);
-        const docW = (target && target.offsetWidth > 100) ? target.offsetWidth : 794;
-        const fit = Math.min(1.0, Math.max(0.38, availW / docW));
+        const availW = Math.max(240, wrap.clientWidth - 20);
+        const fit = Math.min(1.0, Math.max(0.38, availW / 794));
         applyScale(fit);
       }
 
       bar.querySelector('[data-z="in"]').onclick = () => applyScale(scale + 0.2);
       bar.querySelector('[data-z="out"]').onclick = () => applyScale(scale - 0.2);
       bar.querySelector('[data-z="fit"]').onclick = () => fitToWidth();
+
+      // Re-apply zoom automatically whenever the preview DOM re-renders inside wrap
+      try {
+        const innerObs = new MutationObserver(() => {
+          if (scale !== 1.0) applyScale(scale);
+        });
+        innerObs.observe(wrap, { childList: true });
+      } catch (_) {}
 
       // Two-finger pinch gesture
       wrap.addEventListener('touchstart', (e) => {
@@ -447,17 +448,98 @@
     } catch (_) {}
   }
 
+  /* -------------------------------------------------------------------------
+   * 6. Runtime Dark Mode Contrast Guard (Fixes all remaining dark inline texts)
+   * ------------------------------------------------------------------------- */
+  function initDarkModeContrastGuard() {
+    function parseRgb(str) {
+      const m = String(str || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+      if (!m) return null;
+      return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+    }
+    function lum(c) {
+      return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
+    }
+    function isInsidePaper(el) {
+      return !!(el.closest && el.closest('.paper, .mi-invoice-page, .sc-page-stack, .sc-print-stack, #printHost, #miPrintHost'));
+    }
+    function hasLightBgAncestor(el) {
+      let cur = el;
+      for (let i = 0; i < 4 && cur && cur !== document.body; i++) {
+        const bg = parseRgb(getComputedStyle(cur).backgroundColor);
+        if (bg && bg.a > 0.4 && lum(bg) > 0.6) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+
+    function sweep() {
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      if (!isDark) {
+        document.querySelectorAll('[data-spgs-dark-color="1"]').forEach((el) => {
+          const orig = el.dataset.spgsOrigColor;
+          if (orig !== undefined) el.style.color = orig;
+          else el.style.removeProperty('color');
+          delete el.dataset.spgsDarkColor;
+        });
+        return;
+      }
+
+      const roots = document.querySelectorAll('.view.active, .modal.open, .modal[style*="flex"], .modal[style*="block"], #spgsApkUpdaterModal, #spgsInvModal91');
+      roots.forEach((root) => {
+        const nodes = root.querySelectorAll('div, span, p, b, strong, small, label, td, th, h1, h2, h3, h4, h5, a, li, summary');
+        nodes.forEach((el) => {
+          if (el.dataset.spgsDarkColor === '1' || isInsidePaper(el)) return;
+          if (el.closest('button.primary, button.green, button.red, button.amber, .tag, .badge, .so-status')) return;
+          const cs = getComputedStyle(el);
+          const col = parseRgb(cs.color);
+          if (!col || col.a < 0.3) return;
+          // Dark text (luminance < 0.36) on a dark background -> boost to crisp light slate
+          if (lum(col) < 0.36 && !hasLightBgAncestor(el)) {
+            el.dataset.spgsOrigColor = el.style.color || '';
+            el.dataset.spgsDarkColor = '1';
+            const isHeading = /^(H[1-5]|B|STRONG|TH)$/.test(el.tagName) || parseInt(cs.fontWeight, 10) >= 700;
+            el.style.setProperty('color', isHeading ? '#f1f5f9' : '#cbd5e1', 'important');
+          }
+        });
+      });
+    }
+
+    let t = null;
+    const schedule = () => {
+      if (t) return;
+      t = setTimeout(() => {
+        t = null;
+        sweep();
+      }, 150);
+    };
+
+    sweep();
+    try {
+      new MutationObserver(schedule).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+      });
+      new MutationObserver(schedule).observe(document.body, {
+        childList: true,
+        subtree: true,
+      });
+    } catch (_) {}
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       patchLoginUx();
       injectAndroidUpdateButton();
       ensureMobileTableScrolling();
       initPdfPinchZoom();
+      initDarkModeContrastGuard();
     });
   } else {
     patchLoginUx();
     injectAndroidUpdateButton();
     ensureMobileTableScrolling();
     initPdfPinchZoom();
+    initDarkModeContrastGuard();
   }
 })();

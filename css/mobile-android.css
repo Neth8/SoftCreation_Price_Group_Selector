@@ -612,6 +612,15 @@ html.spgs-android-app #printerHubBtnV1124 {
  * Fixes text contrast, tables, cards, modals & form controls across ALL tabs
  * while preserving pure white paper sheets inside PDF previews (.paper / .mi-invoice-page).
  * ========================================================================= */
+html[data-theme="dark"] {
+  --ink: #f1f5f9 !important;
+  --muted: #94a3b8 !important;
+  --navy: #38bdf8 !important;
+  --line: #24364a !important;
+  --bg: #0b131e !important;
+  --soft: #132234 !important;
+}
+
 html[data-theme="dark"] body {
   background: #0b131e !important;
   color: #e2e8f0 !important;
