@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const SPGS_APK_VERSION = '1.1.33';
+  const SPGS_APK_VERSION = '1.1.34';
   const SPGS_GITHUB_REPO = 'Neth8/SoftCreation_Price_Group_Selector';
   const isCapacitorNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   const isAndroid = isCapacitorNative || /Android/i.test(navigator.userAgent || '');
@@ -307,15 +307,157 @@
     } catch (_) {}
   }
 
+  /* -------------------------------------------------------------------------
+   * 5. Two-Finger Pinch-to-Zoom on ALL PDF & Document Previews
+   * ------------------------------------------------------------------------- */
+  function initPdfPinchZoom() {
+    const PREVIEW_SELECTOR = '.paperwrap, .viewer-paperwrap, #miPreviewHost, #miViewHost, .mi-view-wrap';
+
+    function attachZoom(wrap) {
+      if (!wrap || wrap.dataset.spgsPinchReady === '1') return;
+      wrap.dataset.spgsPinchReady = '1';
+      wrap.style.position = wrap.style.position || 'relative';
+      wrap.style.overflow = 'auto';
+      wrap.style.webkitOverflowScrolling = 'touch';
+
+      const getTarget = () =>
+        wrap.querySelector('.sc-page-stack, .paper, .mi-invoice-page, iframe, img') ||
+        wrap.firstElementChild;
+
+      let scale = 1.0;
+      let startDist = 0;
+      let startScale = 1.0;
+      let lastTap = 0;
+
+      // Floating zoom controls bar
+      let bar = wrap.querySelector('.spgs-pdf-zoom-bar');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'spgs-pdf-zoom-bar';
+        bar.style.cssText =
+          'position:sticky;top:6px;left:6px;z-index:25;display:inline-flex;align-items:center;gap:4px;' +
+          'padding:4px 7px;margin-bottom:8px;border-radius:999px;background:rgba(15,23,42,.82);color:#fff;' +
+          'font-size:11px;font-weight:800;box-shadow:0 4px 12px rgba(0,0,0,.22);user-select:none;';
+        bar.innerHTML =
+          '<button type="button" data-z="out" style="background:transparent;border:none;color:#fff;font-size:15px;font-weight:900;width:24px;height:24px;cursor:pointer;line-height:1">−</button>' +
+          '<span data-z="lbl" style="min-width:40px;text-align:center">100%</span>' +
+          '<button type="button" data-z="in" style="background:transparent;border:none;color:#fff;font-size:15px;font-weight:900;width:24px;height:24px;cursor:pointer;line-height:1">+</button>' +
+          '<button type="button" data-z="fit" style="background:rgba(255,255,255,.16);border:none;color:#fff;font-size:10px;font-weight:800;padding:3px 7px;border-radius:999px;cursor:pointer;margin-left:2px">Fit</button>';
+        wrap.insertBefore(bar, wrap.firstChild);
+      }
+
+      const lbl = bar.querySelector('[data-z="lbl"]');
+
+      function applyScale(nextScale) {
+        scale = Math.max(0.35, Math.min(3.0, Number(nextScale) || 1));
+        const target = getTarget();
+        if (target && target !== bar) {
+          target.style.transformOrigin = 'top left';
+          target.style.transform = scale === 1 ? '' : `scale(${scale.toFixed(3)})`;
+          target.style.transition = 'none';
+          // Preserve scrollable footprint when zoomed
+          const baseW = target.offsetWidth || 794;
+          const baseH = target.offsetHeight || 1123;
+          if (scale !== 1) {
+            target.style.marginRight = `${Math.round(baseW * (scale - 1))}px`;
+            target.style.marginBottom = `${Math.round(baseH * (scale - 1))}px`;
+          } else {
+            target.style.marginRight = '';
+            target.style.marginBottom = '';
+          }
+        }
+        if (lbl) lbl.textContent = `${Math.round(scale * 100)}%`;
+      }
+
+      function fitToWidth() {
+        const target = getTarget();
+        const availW = Math.max(240, wrap.clientWidth - 24);
+        const docW = (target && target.offsetWidth > 100) ? target.offsetWidth : 794;
+        const fit = Math.min(1.0, Math.max(0.38, availW / docW));
+        applyScale(fit);
+      }
+
+      bar.querySelector('[data-z="in"]').onclick = () => applyScale(scale + 0.2);
+      bar.querySelector('[data-z="out"]').onclick = () => applyScale(scale - 0.2);
+      bar.querySelector('[data-z="fit"]').onclick = () => fitToWidth();
+
+      // Two-finger pinch gesture
+      wrap.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          startDist = Math.hypot(dx, dy) || 1;
+          startScale = scale;
+        } else if (e.touches.length === 1) {
+          const now = Date.now();
+          if (now - lastTap < 280) {
+            if (Math.abs(scale - 1.0) < 0.08) fitToWidth();
+            else applyScale(1.0);
+          }
+          lastTap = now;
+        }
+      }, { passive: true });
+
+      wrap.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2 && startDist > 0) {
+          e.preventDefault();
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0) {
+            applyScale(startScale * (dist / startDist));
+          }
+        }
+      }, { passive: false });
+
+      wrap.addEventListener('touchend', (e) => {
+        if (e.touches.length < 2) startDist = 0;
+      }, { passive: true });
+
+      // Desktop Ctrl + wheel zoom support
+      wrap.addEventListener('wheel', (e) => {
+        if (e.ctrlKey) {
+          e.preventDefault();
+          applyScale(scale + (e.deltaY < 0 ? 0.12 : -0.12));
+        }
+      }, { passive: false });
+
+      // Auto-fit on small mobile screens when preview first renders
+      if (window.innerWidth <= 820) {
+        setTimeout(() => {
+          if (wrap.clientWidth > 0 && wrap.clientWidth < 760) fitToWidth();
+        }, 250);
+      }
+    }
+
+    const scan = () => {
+      document.querySelectorAll(PREVIEW_SELECTOR).forEach(attachZoom);
+    };
+    scan();
+    let zTimer = null;
+    try {
+      const obs = new MutationObserver(() => {
+        if (zTimer) return;
+        zTimer = setTimeout(() => {
+          zTimer = null;
+          scan();
+        }, 180);
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    } catch (_) {}
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       patchLoginUx();
       injectAndroidUpdateButton();
       ensureMobileTableScrolling();
+      initPdfPinchZoom();
     });
   } else {
     patchLoginUx();
     injectAndroidUpdateButton();
     ensureMobileTableScrolling();
+    initPdfPinchZoom();
   }
 })();

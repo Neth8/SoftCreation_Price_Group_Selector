@@ -605,3 +605,188 @@ html.spgs-android-app #printerHubBtnV1124 {
     touch-action: pan-x pan-y;
   }
 }
+
+
+/* =========================================================================
+ * Comprehensive Dark Mode Contrast & Readability Sweep (v1.1.34)
+ * Fixes text contrast, tables, cards, modals & form controls across ALL tabs
+ * while preserving pure white paper sheets inside PDF previews (.paper / .mi-invoice-page).
+ * ========================================================================= */
+html[data-theme="dark"] body {
+  background: #0b131e !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .bp-card,
+html[data-theme="dark"] .mi-card,
+html[data-theme="dark"] .mi-stat,
+html[data-theme="dark"] .df-card,
+html[data-theme="dark"] .df-kpi,
+html[data-theme="dark"] .pc-card,
+html[data-theme="dark"] .pc-group,
+html[data-theme="dark"] .modal-box,
+html[data-theme="dark"] .modal-card,
+html[data-theme="dark"] .user-profile-menu,
+html[data-theme="dark"] .customer-autofill,
+html[data-theme="dark"] .drop {
+  background: #111c2a !important;
+  color: #e2e8f0 !important;
+  border-color: #24364a !important;
+}
+
+html[data-theme="dark"] .panel-body,
+html[data-theme="dark"] .modal-body,
+html[data-theme="dark"] .modal-head,
+html[data-theme="dark"] .modal-foot {
+  background: transparent !important;
+  color: #e2e8f0 !important;
+  border-color: #24364a !important;
+}
+
+html[data-theme="dark"] .panel h1,
+html[data-theme="dark"] .panel h2,
+html[data-theme="dark"] .panel h3,
+html[data-theme="dark"] .panel h4,
+html[data-theme="dark"] .card b,
+html[data-theme="dark"] .card strong,
+html[data-theme="dark"] .card .v,
+html[data-theme="dark"] .mi-stat b,
+html[data-theme="dark"] .modal-box h3,
+html[data-theme="dark"] .modal-card h3,
+html[data-theme="dark"] .field label,
+html[data-theme="dark"] .checkline {
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] .small,
+html[data-theme="dark"] .hint,
+html[data-theme="dark"] .card .k,
+html[data-theme="dark"] .card .sub,
+html[data-theme="dark"] .mi-stat span,
+html[data-theme="dark"] .mi-stat small,
+html[data-theme="dark"] .empty {
+  color: #94a3b8 !important;
+}
+
+/* Tables across ALL tabs in Dark Mode */
+html[data-theme="dark"] .view table,
+html[data-theme="dark"] .panel table,
+html[data-theme="dark"] .modal table {
+  color: #e2e8f0 !important;
+  border-color: #24364a !important;
+}
+
+html[data-theme="dark"] .view table th,
+html[data-theme="dark"] .panel table th,
+html[data-theme="dark"] .modal table th {
+  background: #162334 !important;
+  color: #cbd5e1 !important;
+  border-color: #24364a !important;
+}
+
+html[data-theme="dark"] .view table td,
+html[data-theme="dark"] .panel table td,
+html[data-theme="dark"] .modal table td {
+  color: #e2e8f0 !important;
+  border-color: #1e2f44 !important;
+}
+
+html[data-theme="dark"] .view table tbody tr:hover,
+html[data-theme="dark"] .panel table tbody tr:hover {
+  background: rgba(20, 184, 166, 0.08) !important;
+}
+
+/* Form inputs, selects, search bars & buttons in Dark Mode */
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background: #0d1724 !important;
+  color: #f1f5f9 !important;
+  -webkit-text-fill-color: #f1f5f9 !important;
+  border-color: #2a3e54 !important;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #64748b !important;
+  -webkit-text-fill-color: #64748b !important;
+}
+
+html[data-theme="dark"] select option {
+  background: #0f172a !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] .btn.ghost,
+html[data-theme="dark"] .btn:not(.primary):not(.green):not(.red):not(.amber):not(.navy),
+html[data-theme="dark"] .mi-subtab-btn:not(.active) {
+  background: #182638 !important;
+  color: #e2e8f0 !important;
+  border-color: #2d4259 !important;
+}
+
+html[data-theme="dark"] .notice {
+  background: #132234 !important;
+  color: #cbd5e1 !important;
+  border-color: #253b54 !important;
+}
+
+html[data-theme="dark"] .profile-menu-item {
+  color: #e2e8f0 !important;
+}
+html[data-theme="dark"] .profile-menu-item:hover {
+  background: #1a2a3e !important;
+}
+
+/* Fix dynamically generated inline light boxes in Dark Mode (excluding actual PDF sheets) */
+html[data-theme="dark"] .view [style*="background:#fff"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .view [style*="background: #fff"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .view [style*="background:#ffffff"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .view [style*="background:#f8fafc"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .view [style*="background:#f1f5f9"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .modal [style*="background:#fff"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .modal [style*="background:#f8fafc"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *) {
+  background: #132030 !important;
+  color: #e2e8f0 !important;
+  border-color: #25394f !important;
+}
+
+html[data-theme="dark"] .view [style*="color:#0f172a"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .view [style*="color:#1e293b"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .view [style*="color:#334155"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .view [style*="color:#000"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .modal [style*="color:#0f172a"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *),
+html[data-theme="dark"] .modal [style*="color:#1e293b"]:not(.paper):not(.paper *):not(.mi-invoice-page):not(.mi-invoice-page *) {
+  color: #f1f5f9 !important;
+}
+
+/* Always keep printable PDF preview sheets crisp white with dark ink */
+html[data-theme="dark"] .paperwrap,
+html[data-theme="dark"] .viewer-paperwrap {
+  background: #0d1622 !important;
+}
+
+html[data-theme="dark"] .paper,
+html[data-theme="dark"] .mi-invoice-page {
+  background: #ffffff !important;
+  color: #0f172a !important;
+}
+
+/* Keep login screen crisp in Dark Mode */
+html[data-theme="dark"] .login-box {
+  background: #111c2a !important;
+  border-color: #25394f !important;
+}
+html[data-theme="dark"] .login-box h2,
+html[data-theme="dark"] .login-box .field label,
+html[data-theme="dark"] .login-box .checkline {
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] .login-box .field input {
+  background: #0b131e !important;
+  color: #f1f5f9 !important;
+  -webkit-text-fill-color: #f1f5f9 !important;
+  border-color: #2c4159 !important;
+}
