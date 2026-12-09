@@ -100,6 +100,10 @@
       theoreticalLabels:Number(r.theoretical_labels||0),
       theoreticalRolls:Number(r.theoretical_rolls||0),
       actualCutRolls:Number(r.actual_cut_rolls||0),
+      usedLengthM:Number(r.used_length_m||0),
+      remainingLengthM:Math.max(0,Number(r.remaining_length_m||0)),
+      parentJbrId:r.parent_jbr_id||null,
+      usageLog:Array.isArray(r.usage_log)?r.usage_log:[],
       status:r.process_status||'Not Die Cut',
       note:r.note||'',
       createdBy:r.created_by_display||r.created_by_username||'User',
@@ -165,13 +169,13 @@
     let remainingFeed=0,calculatedRolls=0,maxFull=0;
     if(validSetup){
       entries.forEach(r=>{
-        const length=Number(r.length),lanes=Math.floor(Number(r.width)/labelWidth);
-        const availableLabels=lanes*Math.floor(length*1000/pitch);
+        const fullLen=Number(r.length),lanes=Math.floor(Number(r.width)/labelWidth);
+        const usedForJob=jbrRunUsedSingleV2026(r);
+        const availableLabels=lanes*Math.floor(usedForJob*1000/pitch);
         maxFull+=Math.floor(availableLabels/pcs);
         const measured=jbrRunMeterSingleV1140(r);
-        if(measured>length+0.0001)remainingFeed+=measured-length;
-        const consumed=Math.max(0,Math.min(measured,length));
-        calculatedRolls+=Math.floor(lanes*Math.floor(consumed*1000/pitch)/pcs);
+        if(measured>fullLen+0.0001)remainingFeed+=measured-fullLen;
+        calculatedRolls+=Math.floor(lanes*Math.floor(usedForJob*1000/pitch)/pcs);
       });
     }
     // Round full rolls down; never invent stock from the meter estimate.
@@ -258,34 +262,62 @@
     const feed=Number(r.feed), count=Number(r.count);
     return feed>0&&Number.isSafeInteger(count)&&count>=0?feed*count/1000:0;
   }
+  function jbrRunUsedSingleV2026(r){
+    const full=jbrRunMeterSingleV1140(r);
+    if(r.slitNow===''||r.slitNow===null||r.slitNow===undefined)return full;
+    const v=Number(r.slitNow);
+    if(!Number.isFinite(v)||v<0)return full;
+    return Math.min(full,v);
+  }
+  function jbrRunRemainSingleV2026(r){
+    return Math.max(0,jbrRunMeterSingleV1140(r)-jbrRunUsedSingleV2026(r));
+  }
   function jbrRunRenderV1140(){
     const target=$('jbrRunInputsV1140');if(!target)return;
-    target.innerHTML=jbrRunEntriesV1140.map((r,i)=>`<div class="jbr-run-line-v1140 sc-jbr-entry-v2026">
+    target.innerHTML=jbrRunEntriesV1140.map((r,i)=>{
+      const full=jbrRunMeterSingleV1140(r);
+      const used=jbrRunUsedSingleV2026(r);
+      const rem=jbrRunRemainSingleV2026(r);
+      return `<div class="jbr-run-line-v1140 sc-jbr-entry-v2026">
       <div class="sc-jbr-entry-head-v2026"><b>JBR ${i+1}</b><button type="button" class="btn ghost sm" onclick="jbrRunRemoveV1140(${i})" ${jbrRunEntriesV1140.length===1?'disabled':''}>Remove</button></div>
       <div class="sc-jbr-entry-fields-v2026">
         <label>Width (mm)<input type="number" min="0.01" step="any" value="${Number(r.width)||206}" oninput="jbrRunEditV1140(${i},'width',this.value)"></label>
-        <div class="sc-jbr-readonly-v2026"><span>Calculated Length (m)</span><b id="jbrRunLength${i}V2026">${jbrRunFmtV1140(jbrRunMeterSingleV1140(r))} m</b></div>
+        <div class="sc-jbr-readonly-v2026"><span>Die-Cut Length (m)</span><b id="jbrRunLength${i}V2026">${jbrRunFmtV1140(full)} m</b></div>
         <label>Machine Punch Count<input type="number" min="0" step="1" value="${r.count??''}" placeholder="Enter counter" oninput="jbrRunEditV1140(${i},'count',this.value)"></label>
+        <label>Use Now for Slitter (m)<input type="number" min="0" step="any" value="${r.slitNow??''}" placeholder="Full (${jbrRunFmtV1140(full)}m)" oninput="jbrRunEditV1140(${i},'slitNow',this.value)"></label>
       </div>
-      <div class="sc-jbr-entry-results-v2026"><div><span>Measured Machine Feed</span><b id="jbrRunMeter${i}V2026">${jbrRunFmtV1140(jbrRunMeterSingleV1140(r))} m</b></div><div><span>Processed Area</span><b id="jbrRunBalance${i}V2026">${jbrRunFmtV1140((Number(r.width)||0)*jbrRunMeterSingleV1140(r)/1000)} m²</b></div></div>
-    </div>`).join('');
+      <div class="sc-jbr-entry-results-v2026">
+        <div><span>Used for This Job</span><b id="jbrRunMeter${i}V2026">${jbrRunFmtV1140(used)} m</b></div>
+        <div><span>Remaining Die-Cut (For Slitter)</span><b id="jbrRunRemain${i}V2026" style="color:${rem>0?'#15803d':'inherit'}">${jbrRunFmtV1140(rem)} m</b></div>
+        <div><span>Processed Area</span><b id="jbrRunBalance${i}V2026">${jbrRunFmtV1140((Number(r.width)||0)*used/1000)} m²</b></div>
+      </div>
+    </div>`;
+    }).join('');
     jbrRunSummaryV1140();
   }
   function jbrRunSummaryV1140(){
     jbrRefreshCalculatedLengthsV2026();
-    const total=jbrRunEntriesV1140.reduce((n,r)=>n+(Number(r.length)||0),0),measured=jbrRunMetersV1140();
+    const measured=jbrRunMetersV1140();
+    const usedTotal=jbrRunEntriesV1140.reduce((n,r)=>n+jbrRunUsedSingleV2026(r),0);
+    const remainTotal=jbrRunEntriesV1140.reduce((n,r)=>n+jbrRunRemainSingleV2026(r),0);
     const valid=jbrJobFeedV2026()>0&&jbrRunEntriesV1140.every(r=>Number(r.width)>0&&r.count!==''&&Number.isSafeInteger(Number(r.count))&&Number(r.count)>0);
     const el=$('jbrRunSummaryV1140');
-    if(el)el.innerHTML=`<b>${jbrRunEntriesV1140.length} JBR(s)</b> · calculated processed length ${jbrRunFmtV1140(measured)} m · processed area ${jbrRunFmtV1140(jbrRunEntriesV1140.reduce((n,r)=>n+(Number(r.width)||0)*jbrRunMeterSingleV1140(r)/1000,0))} m²${!valid?' · Enter job feed, JBR widths and punch counts':''}`;
+    if(el)el.innerHTML=`<b>${jbrRunEntriesV1140.length} JBR(s)</b> · die-cut ${jbrRunFmtV1140(measured)} m · used now ${jbrRunFmtV1140(usedTotal)} m${remainTotal>0?` · <b style="color:#15803d">remaining die-cut for slitter: ${jbrRunFmtV1140(remainTotal)} m</b>`:''}${!valid?' · Enter job feed, JBR widths and punch counts':''}`;
     jbrRunEntriesV1140.forEach((r,i)=>{
       const m=jbrRunMeterSingleV1140(r);
-      if($('jbrRunMeter'+i+'V2026'))$('jbrRunMeter'+i+'V2026').textContent=jbrRunFmtV1140(m)+' m';
+      const u=jbrRunUsedSingleV2026(r);
+      const rem=jbrRunRemainSingleV2026(r);
+      if($('jbrRunMeter'+i+'V2026'))$('jbrRunMeter'+i+'V2026').textContent=jbrRunFmtV1140(u)+' m';
       if($('jbrRunLength'+i+'V2026'))$('jbrRunLength'+i+'V2026').textContent=jbrRunFmtV1140(m)+' m';
-      if($('jbrRunBalance'+i+'V2026'))$('jbrRunBalance'+i+'V2026').textContent=jbrRunFmtV1140((Number(r.width)||0)*m/1000)+' m²';
+      if($('jbrRunRemain'+i+'V2026')){
+        $('jbrRunRemain'+i+'V2026').textContent=jbrRunFmtV1140(rem)+' m';
+        $('jbrRunRemain'+i+'V2026').style.color=rem>0?'#15803d':'';
+      }
+      if($('jbrRunBalance'+i+'V2026'))$('jbrRunBalance'+i+'V2026').textContent=jbrRunFmtV1140((Number(r.width)||0)*u/1000)+' m²';
     });
     try{jbrAutoActualV1120(0)}catch(_){}
-    if($('jbrFlatMetersV2'))$('jbrFlatMetersV2').textContent=jbrRunFmtV1140(measured)+' m';
-    if($('jbrFlatRemainV2'))$('jbrFlatRemainV2').textContent='Packing classification pending';
+    if($('jbrFlatMetersV2'))$('jbrFlatMetersV2').textContent=jbrRunFmtV1140(usedTotal)+' m';
+    if($('jbrFlatRemainV2'))$('jbrFlatRemainV2').textContent=remainTotal>0?`${jbrRunFmtV1140(remainTotal)} m kept for slitter`:'Packing classification pending';
     if($('jbrFlatWarnV2'))$('jbrFlatWarnV2').textContent=!valid?'Complete the shared feed and each JBR punch count/width before saving.':'';
   }
   // UI-only coalescing: input state updates immediately; unchanged calculations run
@@ -304,7 +336,7 @@
   window.jbrRunAddV1140=function(){
     if(jbrRunEntriesV1140.length>=30)return toast('Maximum 30 JBRs per entry');
     const prior=jbrRunEntriesV1140.at(-1)||{};
-    jbrRunEntriesV1140.push({width:Number(prior.width)||206,length:0,feed:jbrJobFeedV2026()||'',count:''});
+    jbrRunEntriesV1140.push({width:Number(prior.width)||206,length:0,feed:jbrJobFeedV2026()||'',count:'',slitNow:''});
     jbrRunManualV1140=true;jbrRunRenderV1140();
   };
   window.jbrRunRemoveV1140=function(i){if(jbrRunEntriesV1140.length<=1)return;jbrRunEntriesV1140.splice(i,1);jbrRunManualV1140=true;jbrRunRenderV1140()};
@@ -500,6 +532,7 @@
             </div>
 
             <div id="jbrViewPaneV1055" hidden>
+              <div id="jbrRemainingSlitterPoolV2026" style="margin-bottom:14px"></div>
               <div class="jbr-list-head-v1055">
                 <div>
                   <b>Added JBRs for This Production</b>
@@ -526,7 +559,202 @@
       <div class="jbr-summary-stat-v1055 waste"><span>Confirmed Waste</span><b>${money(stats.wasteRolls)}</b><small>${stats.reusable} JBR${stats.reusable===1?'':'s'} still reusable / incomplete</small></div>`;
   }
 
+  function jbrParseUpsV2026(layout){
+    const m=String(layout||'1UP').match(/(\d+)\s*UP/i);
+    return Math.max(1,Number(m?.[1]||1));
+  }
+  function jbrSameItemMatchV2026(row,g){
+    if(!row||!g)return false;
+    const matA=String(row.material||'').trim().toLowerCase();
+    const matB=String(g.material||'').trim().toLowerCase();
+    if(!matA||matA!==matB)return false;
+    const gSize=jbrParseSizeV1055(g.size);
+    const rW=Number(row.labelWidth||0), rH=Number(row.labelHeight||0);
+    if(gSize.width>0&&gSize.height>0&&rW>0&&rH>0){
+      return Math.abs(rW-gSize.width)<=0.5&&Math.abs(rH-gSize.height)<=0.5;
+    }
+    const rSize=jbrParseSizeV1055(row.productSize);
+    if(gSize.width>0&&gSize.height>0&&rSize.width>0&&rSize.height>0){
+      return Math.abs(rSize.width-gSize.width)<=0.5&&Math.abs(rSize.height-gSize.height)<=0.5;
+    }
+    return String(row.productSize||'').trim().toLowerCase()===String(g.size||'').trim().toLowerCase();
+  }
+  function jbrCalcFromRemainingV2026(src,g,useMeters){
+    const gSize=jbrParseSizeV1055(g.size);
+    const labelW=Number(src.labelWidth||gSize.width||0);
+    const labelH=Number(src.labelHeight||gSize.height||0);
+    const gap=Number(src.gap>=0?src.gap:2);
+    const pitch=Number(src.pitch>0?src.pitch:(labelH>0?labelH+gap:0));
+    const totalLanes=Math.max(0,Number(src.lanes||0)||(src.jbrWidth>0&&labelW>0?Math.floor(src.jbrWidth/labelW):0));
+    const ups=jbrParseUpsV2026(g.layout);
+    const usableLanes=ups>1?Math.floor(totalLanes/ups)*ups:totalLanes;
+    const pcsPerRoll=Math.max(1,Number(g.pcs||0));
+    const m=Math.max(0,Number(useMeters||0));
+    const labelsPerLane=(m>0&&pitch>0)?Math.floor((m*1000)/pitch):0;
+    const totalLabels=usableLanes*labelsPerLane;
+    const rolls=pcsPerRoll>0?Math.floor(totalLabels/pcsPerRoll):0;
+    return {labelW,labelH,gap,pitch,totalLanes,ups,usableLanes,pcsPerRoll,labelsPerLane,totalLabels,rolls};
+  }
+  let jbrRemainingCacheV2026=[];
+  async function jbrLoadRemainingDieCutV2026(g){
+    if(!g)return [];
+    const rows=await jbrFetchV1055(
+      `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&remaining_length_m=gt.0.5&order=created_at.desc&select=*`
+    );
+    const list=(Array.isArray(rows)?rows:[])
+      .map(jbrRowToUiV1055)
+      .filter(r=>r.remainingLengthM>0.5&&jbrSameItemMatchV2026(r,g));
+    jbrRemainingCacheV2026=list;
+    return list;
+  }
+  window.jbrRemInputPreviewV2026=function(srcId,encodedKey){
+    const g=jbrGroupV1055(encodedKey);
+    const src=jbrRemainingCacheV2026.find(x=>String(x.id)===String(srcId));
+    const inp=$('jbrRemUseM_'+srcId);
+    const out=$('jbrRemPrev_'+srcId);
+    if(!g||!src||!inp||!out)return;
+    const useM=Math.min(src.remainingLengthM,Math.max(0,Number(inp.value||0)));
+    const calc=jbrCalcFromRemainingV2026(src,g,useM);
+    const leftAfter=Math.max(0,src.remainingLengthM-useM);
+    if(calc.usableLanes<calc.ups){
+      out.innerHTML=`<span style="color:#dc2626">Width (${money(src.jbrWidth)}mm) cannot fit ${calc.ups}UP</span>`;
+      return;
+    }
+    out.innerHTML=`<b>${money(calc.rolls)} rolls</b> (${calc.usableLanes} lanes) · Left after slit: <b style="color:${leftAfter>0.5?'#15803d':'#64748b'}">${jbrRunFmtV1140(leftAfter)} m</b>`;
+  };
+  let jbrRemBusyV2026=false;
+  window.jbrUseRemainingForSlitterV2026=async function(encodedKey,srcId){
+    if(jbrRemBusyV2026)return toast('Already processing remaining JBR...');
+    const g=jbrGroupV1055(encodedKey);
+    if(!g)return toast('Product batch not found');
+    const src=jbrRemainingCacheV2026.find(x=>String(x.id)===String(srcId));
+    if(!src)return toast('Remaining die-cut JBR not found. Refresh and retry.');
+    const inp=$('jbrRemUseM_'+srcId);
+    const rawM=Number(inp?.value||0);
+    if(!(rawM>0))return toast('Enter meters to send to Slitter');
+    if(rawM>src.remainingLengthM+0.01)return toast(`Cannot exceed remaining ${jbrRunFmtV1140(src.remainingLengthM)} m`);
+    const useM=Math.min(src.remainingLengthM,rawM);
+    const calc=jbrCalcFromRemainingV2026(src,g,useM);
+    if(calc.usableLanes<calc.ups)return toast(`This JBR width (${src.jbrWidth}mm) cannot run ${calc.ups}UP`);
+    if(calc.rolls<1)return toast(`Entered ${jbrRunFmtV1140(useM)} m is too short to produce 1 full roll of ${g.pcs} pcs`);
+    const leftAfter=Math.max(0,src.remainingLengthM-useM);
+    const cleanLeft=leftAfter<=0.5?0:Number(leftAfter.toFixed(3));
+    const cleanUse=Number(useM.toFixed(3));
+    if(!confirm(`Send ${cleanUse} m from ${src.code} directly to Slitter / Packing for ${g.size} (${g.layout}, ${g.pcs} pcs/roll)?\n\nCalculated rolls: ${calc.rolls} rolls\nRemaining on ${src.code} after slit: ${cleanLeft} m`))return;
+
+    jbrRemBusyV2026=true;
+    try{
+      const nowIso=new Date().toISOString();
+      const nextLog=[
+        ...(Array.isArray(src.usageLog)?src.usageLog:[]),
+        {
+          productKey:g.key,size:g.size,material:g.material,layout:g.layout,
+          pcs:Number(g.pcs||0),usedM:cleanUse,rolls:calc.rolls,
+          at:nowIso,by:String(currentUser?.display||currentUser?.username||'User')
+        }
+      ];
+      // 1. Deduct remaining meters on source die-cut JBR
+      await jbrFetchV1055(
+        `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&id=eq.${encodeURIComponent(src.id)}`,
+        {
+          method:'PATCH',
+          headers:{'Content-Type':'application/json','Prefer':'return=minimal'},
+          body:JSON.stringify({
+            remaining_length_m:cleanLeft,
+            usage_log:nextLog,
+            updated_at:nowIso
+          })
+        }
+      );
+      // 2. Record child JBR directly under this production so Packing unlocks with exact rolls & area
+      const payload={
+        workspace:JBR_WORKSPACE_V1056,
+        parent_jbr_id:src.id,
+        product_key:g.key,product_size:String(g.size||''),material:String(g.material||''),
+        layout:String(g.layout||''),pcs_per_roll:Number(g.pcs||0),unit:String(g.unit||'Rolls'),
+        source_job_ids:jbrJobsV1055(g).map(r=>String(r.id)),
+        jbr_width_mm:src.jbrWidth,
+        jbr_length_m:cleanUse,
+        used_length_m:cleanUse,
+        remaining_length_m:0,
+        label_width_mm:calc.labelW,label_height_mm:calc.labelH,
+        gap_mm:calc.gap,pitch_mm:calc.pitch,lanes:calc.usableLanes,
+        labels_per_lane:calc.labelsPerLane,theoretical_labels:calc.totalLabels,
+        theoretical_rolls:calc.rolls,actual_cut_rolls:calc.rolls,
+        process_status:'Fully Die Cut',
+        note:`[Direct to Slitter from Remaining Die-Cut ${src.code} (${src.productSize} ${src.layout}); used ${cleanUse} m = ${calc.rolls} rolls for ${g.layout} ${g.pcs}pcs; ${cleanLeft} m remaining on ${src.code}]`,
+        created_by_username:String(currentUser?.username||''),
+        created_by_display:String(currentUser?.display||currentUser?.username||'User')
+      };
+      await jbrFetchV1055(`/${JBR_TABLE_V1055}`,{
+        method:'POST',headers:{'Content-Type':'application/json','Prefer':'return=representation'},
+        body:JSON.stringify(payload)
+      });
+      jbrCloudCacheV1055.delete(g.key);
+      if(src.productKey)jbrCloudCacheV1055.delete(src.productKey);
+      try{
+        if(typeof audit==='function')audit('PRODUCT_JBR_REUSE_SLITTER',`${src.code} -> ${g.size}/${g.material} (${g.layout}) | ${cleanUse}m = ${calc.rolls} rolls | ${cleanLeft}m left`);
+      }catch(_){}
+      try{if(typeof window.jbrRefreshProductBalanceV1121==='function')await window.jbrRefreshProductBalanceV1121(g.key,true);}catch(_){}
+      try{renderProductionProducts();}catch(_){}
+      await jbrRenderListV1055(g);
+      toast(`✅ Sent ${cleanUse} m (${money(calc.rolls)} rolls) from ${src.code} to Slitter / Packing!`);
+    }catch(e){
+      console.error(e);
+      toast(`Failed to pull remaining JBR: ${e.message}`);
+    }finally{jbrRemBusyV2026=false;}
+  };
+  async function jbrRenderRemainingPoolV2026(g){
+    const host=$('jbrRemainingSlitterPoolV2026');
+    if(!host)return;
+    host.innerHTML='';
+    let list=[];
+    try{list=await jbrLoadRemainingDieCutV2026(g);}catch(e){return;}
+    if(!list.length)return;
+    const encKey=encodeURIComponent(g.key);
+    host.innerHTML=`
+      <div style="border:1.5px solid #15803d;border-radius:12px;padding:12px 14px;background:rgba(21,128,61,.06)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <div>
+            <b style="color:#15803d;font-size:13px">♻️ Remaining Die-Cut JBRs Ready for Slitter (${list.length} available for ${esc(g.size)} • ${esc(g.material)})</b>
+            <div class="small">Already fully die-cut — select meters to pull and send directly to Slitter / Packing for this ${esc(g.layout)} (${money(g.pcs)} pcs/roll) job.</div>
+          </div>
+          <button type="button" class="btn primary sm" onclick="closeJbrAndroidV1131(false);openGroupedPackingV1040('${encKey}')">Go to Packing →</button>
+        </div>
+        <div class="tablewrap">
+          <table class="table jbr-table-v1055">
+            <thead>
+              <tr>
+                <th>Source JBR</th><th>JBR Width / Pitch</th><th>Remaining Die-Cut</th>
+                <th>Max Rolls (${esc(g.layout)})</th><th>Use Meters (m)</th><th>Preview</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map(src=>{
+                const maxCalc=jbrCalcFromRemainingV2026(src,g,src.remainingLengthM);
+                const compatible=maxCalc.usableLanes>=maxCalc.ups&&maxCalc.rolls>0;
+                return `<tr>
+                  <td><b>${esc(src.code)}</b><div class="small">${esc(src.productSize)} • ${esc(src.layout)}</div></td>
+                  <td>${money(src.jbrWidth)}mm · ${maxCalc.totalLanes} lanes<div class="small">Pitch ${money(maxCalc.pitch)}mm</div></td>
+                  <td><b style="color:#15803d">${jbrRunFmtV1140(src.remainingLengthM)} m</b></td>
+                  <td><b>${compatible?money(maxCalc.rolls)+' rolls':'Incompatible'}</b><div class="small">${maxCalc.usableLanes} usable lanes</div></td>
+                  <td style="min-width:110px">
+                    <input id="jbrRemUseM_${esc(src.id)}" type="number" min="1" max="${src.remainingLengthM}" step="any" value="${src.remainingLengthM}" style="width:95px" oninput="jbrRemInputPreviewV2026('${esc(src.id)}','${encKey}')" ${compatible?'':'disabled'}>
+                  </td>
+                  <td id="jbrRemPrev_${esc(src.id)}" class="small"><b>${money(maxCalc.rolls)} rolls</b> (${maxCalc.usableLanes} lanes) · Left after slit: <b>0 m</b></td>
+                  <td>
+                    <button type="button" class="btn primary sm" onclick="jbrUseRemainingForSlitterV2026('${encKey}','${esc(src.id)}')" ${compatible?'':'disabled'}>Send to Slitter / Packing</button>
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
   async function jbrRenderListV1055(g){
+    await jbrRenderRemainingPoolV2026(g);
     const entries=await jbrLoadV1055(g.key,true);
     if(!entries.length){
       $('jbrListV1055').innerHTML=`<div class="empty">No JBRs added yet for ${esc(g.size)} • ${esc(g.material)}.</div>`;
@@ -546,8 +774,10 @@
           <tbody>
             ${entries.map(x=>{
               const w=jbrWasteV1055(x);
+              const remBadge=x.remainingLengthM>0.5?`<div style="margin-top:3px"><span class="tag" style="background:rgba(21,128,61,.14);color:#15803d;font-weight:800">Remaining for Slitter: ${jbrRunFmtV1140(x.remainingLengthM)} m</span></div>`:'';
+              const fromSlitterBadge=x.parentJbrId?`<div class="small" style="color:#087f83;font-weight:700">Direct to Slitter</div>`:'';
               return `<tr>
-                <td><b>${esc(x.code)}</b></td>
+                <td><b>${esc(x.code)}</b>${fromSlitterBadge}</td>
                 <td>${money(x.jbrWidth)}mm × ${money(x.jbrLengthM)}m</td>
                 <td>${money(x.labelWidth)} × ${money(x.labelHeight)}mm<br><span class="small">Gap ${money(x.gap)}mm</span></td>
                 <td>${money(x.lanes)}</td>
@@ -555,7 +785,7 @@
                 <td><b>${money(x.actualCutRolls)}</b></td>
                 <td>${w.isWaste
                   ? `<span class="jbr-waste-v1055">${esc(w.label)}</span>`
-                  : `<span class="jbr-reusable-v1055">${esc(w.label)}</span>`}</td>
+                  : `<span class="jbr-reusable-v1055">${esc(w.label)}</span>`}${remBadge}</td>
                 <td><span class="tag">${esc(x.status)}</span></td>
                 <td><span class="small">${esc(x.createdBy||'-')}<br>${x.createdAt?new Date(x.createdAt).toLocaleString():'-'}</span></td>
                 <td>
@@ -638,7 +868,7 @@
     $('jbrNoteV1055').value='';
     jbrRunManualV1140=false;
     $('jbrJobFeedV2026').value=String((size.height||0)+2||'');
-    jbrRunEntriesV1140=[{width:Number($('jbrWidthV1055')?.value)||206,length:0,feed:jbrJobFeedV2026(),count:''}];
+    jbrRunEntriesV1140=[{width:Number($('jbrWidthV1055')?.value)||206,length:0,feed:jbrJobFeedV2026(),count:'',slitNow:''}];
     jbrRunRenderV1140();
     jbrFlatUpdateV2();
 
@@ -666,6 +896,12 @@
       jbrExistingAllocatedV1120=Math.max(0,Number(statsV1120?.actualCut||0));
       jbrCalcV1055();
       await jbrRenderSummaryV1055(g);
+      try{
+        const remList=await jbrLoadRemainingDieCutV2026(g);
+        if(remList.length&&$('jbrViewToggleV1055')&&!$('jbrAddPaneV1055')?.hidden){
+          $('jbrViewToggleV1055').textContent=`View JBRs (${remList.length} Remaining)`;
+        }
+      }catch(_){}
     }catch(e){
       console.error(e);
       if($('jbrInModalV1055')?.classList.contains('show'))$('jbrBatchSummaryV1055').innerHTML=`<div class="notice" style="grid-column:1/-1"><b>JBR loading unavailable:</b> ${esc(e.message)}</div>`;
@@ -703,37 +939,42 @@
 
     const runId='run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
     const perJbr=jbrRunEntriesV1140.map(r=>{
+      const fullLen=Number(r.length||0);
+      const usedLen=jbrRunUsedSingleV2026(r);
+      const remLen=jbrRunRemainSingleV2026(r);
       const lanes=Math.floor(Number(r.width)/calc.labelWidth);
-      const labelsPerLane=Math.floor(Number(r.length)*1000/calc.pitch);
+      const labelsPerLane=Math.floor(usedLen*1000/calc.pitch);
       const theoreticalLabels=lanes*labelsPerLane;
       const theoreticalRolls=Math.floor(theoreticalLabels/calc.pcsPerRoll);
-      return {...r,lanes,labelsPerLane,theoreticalLabels,theoreticalRolls};
+      return {...r,fullLen,usedLen,remLen,lanes,labelsPerLane,theoreticalLabels,theoreticalRolls};
     });
-    if(perJbr.some(x=>x.lanes<1||x.theoreticalRolls<1))return toast('One or more jumbo rolls cannot produce a finished roll');
+    if(perJbr.some(x=>x.lanes<1||(x.usedLen>0&&x.theoreticalRolls<1)))return toast('One or more jumbo rolls cannot produce a finished roll');
     const runMax=perJbr.reduce((n,x)=>n+x.theoreticalRolls,0);
     if(actual>runMax)return toast(`Actual Cut Rolls cannot exceed combined max ${runMax}`);
-    const allocations=perJbr.map((x,i)=>{
-      const used=Math.min(Number(x.length),jbrRunMeterSingleV1140(jbrRunEntriesV1140[i]));
-      return Math.min(x.theoreticalRolls,Math.floor(x.lanes*Math.floor(used*1000/calc.pitch)/calc.pcsPerRoll));
-    });
+    const allocations=perJbr.map(x=>x.theoreticalRolls);
     if(allocations.reduce((n,x)=>n+x,0)!==actual)return toast('Calculated JBR roll allocation mismatch. Recalculate and retry.');
     jbrSaveBusyOct24=true;
     let savedRows=[];
     try{
       for(let i=0;i<perJbr.length;i++){
         const x=perJbr[i];
+        const cleanUsed=Number(x.usedLen.toFixed(3));
+        const cleanRem=x.remLen>0.5?Number(x.remLen.toFixed(3)):0;
+        const remainNote=cleanRem>0?` [Full die-cut ${jbrRunFmtV1140(x.fullLen)} m; used now ${jbrRunFmtV1140(cleanUsed)} m; remaining die-cut for slitter: ${jbrRunFmtV1140(cleanRem)} m]`:'';
         const payload={
           workspace:JBR_WORKSPACE_V1056,
           product_key:g.key,product_size:String(g.size||''),material:String(g.material||''),
           layout:String(g.layout||''),pcs_per_roll:Number(g.pcs||0),unit:String(g.unit||'Rolls'),
           source_job_ids:jbrJobsV1055(g).map(r=>String(r.id)),
-          jbr_width_mm:x.width,jbr_length_m:x.length,
+          jbr_width_mm:x.width,jbr_length_m:cleanUsed,
+          used_length_m:cleanUsed,
+          remaining_length_m:cleanRem,
           label_width_mm:calc.labelWidth,label_height_mm:calc.labelHeight,
           gap_mm:calc.gap,pitch_mm:calc.pitch,lanes:x.lanes,
           labels_per_lane:x.labelsPerLane,theoretical_labels:x.theoreticalLabels,
           theoretical_rolls:x.theoreticalRolls,actual_cut_rolls:allocations[i],
           process_status:status,
-          note:[userNote,`[Run ${runId} JBR ${i+1}/${perJbr.length}; shared feed ${jbrJobFeedV2026()} mm x ${jbrRunEntriesV1140[i].count} punches = ${jbrRunMeterSingleV1140(jbrRunEntriesV1140[i]).toFixed(4)} m processed; supply length unknown; Packing waste pending]`,i===0?machineNote:''].filter(Boolean).join('\n'),
+          note:[userNote,`[Run ${runId} JBR ${i+1}/${perJbr.length}; shared feed ${jbrJobFeedV2026()} mm x ${jbrRunEntriesV1140[i].count} punches = ${jbrRunMeterSingleV1140(jbrRunEntriesV1140[i]).toFixed(4)} m die-cut${remainNote}]`,i===0?machineNote:''].filter(Boolean).join('\n'),
           created_by_username:String(currentUser?.username||''),
           created_by_display:String(currentUser?.display||currentUser?.username||'User')
         };
