@@ -605,16 +605,8 @@ function pcRequestFullyDispatchedV1130(request){
 function pcHistoryRequestIdsV1130(){
   return new Set((pcCloud.requests||[]).filter(pcRequestFullyDispatchedV1130).map(r=>String(r.id)));
 }
-function pcJobHasUndispatchedBalanceV1136(job){
-  if(!job)return false;
-  const produced=Math.max(0,Number(job.finishedQty||job.packing?.total||job.batchPackingV1040?.total||0));
-  if(produced<=0)return false;
-  const dispatched=(job.dispatches||[]).reduce((s,d)=>s+Math.max(0,Number(d?.qty||0)),0);
-  return (produced - dispatched) > 0.001;
-}
 function pcIsArchivedProductionJobV1130(job){
   if(!job)return false;
-  if(pcJobHasUndispatchedBalanceV1136(job))return false;
   if(['Dispatched','Received','GRN Closed'].includes(String(job.status||'')))return true;
   const id=job.productionControlRequestId;
   return !!id && pcHistoryRequestIdsV1130().has(String(id));

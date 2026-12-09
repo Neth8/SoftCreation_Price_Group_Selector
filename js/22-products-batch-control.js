@@ -110,14 +110,7 @@
       if(materialSelect.dataset.sig!==sig){materialSelect.innerHTML='<option value="">All materials</option>'+materials.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');materialSelect.dataset.sig=sig;if(materials.includes(selected))materialSelect.value=selected}
     }
     const q=String($('productionProductsSearch')?.value||'').trim().toLowerCase(),material=$('productionProductsMaterial')?.value||'';
-    const jobUndispatchedQtyV1136=(r)=>{
-      const st=String(r?.status||'');
-      if(!['Finished','Partially Dispatched','Dispatched'].includes(st))return 0;
-      const produced=Math.max(0,Number(r?.finishedQty||r?.packing?.total||r?.batchPackingV1040?.total||(st==='Finished'?r?.requestQty:0)||0));
-      const dispatched=(r?.dispatches||[]).reduce((s,d)=>s+Math.max(0,Number(d?.qty||0)),0);
-      return Math.max(0,produced-dispatched);
-    };
-    const filtered=groups.filter(g=>(!material||g.material===material)&&(!q||[g.size,g.material,g.layout,g.pcs,g.unit,g.desc,...g.jobs.map(r=>r.customerName||''),...g.jobs.map(r=>r.piSerial||'')].join(' ').toLowerCase().includes(q))).filter(g=>(g.jobs||[]).some(r=>!window.pcIsArchivedProductionJobV1130?.(r)&&(!['Dispatched','Received','GRN Closed'].includes(String(r.status||''))||jobUndispatchedQtyV1136(r)>0)));
+    const filtered=groups.filter(g=>(!material||g.material===material)&&(!q||[g.size,g.material,g.layout,g.pcs,g.unit,g.desc,...g.jobs.map(r=>r.customerName||''),...g.jobs.map(r=>r.piSerial||'')].join(' ').toLowerCase().includes(q))).filter(g=>(g.jobs||[]).some(r=>!window.pcIsArchivedProductionJobV1130?.(r)&&!['Dispatched','Received','GRN Closed'].includes(String(r.status||''))));
 
     const stageQty=(g,statuses,finished=false)=>(g.jobs||[]).filter(r=>statuses.includes(String(r.status||'Requested'))).reduce((n,r)=>n+(finished?productionProductQtyV103(r,true):Math.max(0,Number(r.requestQty||0))),0);
     const totals=groups.reduce((a,g)=>{
@@ -149,15 +142,14 @@
       const jbrCut=Math.max(0,Number(window.jbrCutForProductV1121?.(g.key)||0));
       const excessCut=Math.max(0,jbrCut-totalRequested);
       const remainingAgainstRequest=Math.max(0,totalRequested-jbrCut);
-      const dispatchBalance=(g.jobs||[]).reduce((n,r)=>n+jobUndispatchedQtyV1136(r),0);
-      const partialDispatchedQty=(g.jobs||[]).reduce((n,r)=>{
-        if(jobUndispatchedQtyV1136(r)<=0)return n;
-        return n+(r?.dispatches||[]).reduce((s,d)=>s+Math.max(0,Number(d?.qty||0)),0);
+      const dispatchBalance=(g.jobs||[]).reduce((n,r)=>{
+        if(String(r?.status||'')!=='Finished')return n;
+        const produced=Math.max(0,Number(r?.finishedQty||r?.packing?.total||r?.batchPackingV1040?.total||r?.requestQty||0));
+        const dispatched=(r?.dispatches||[]).reduce((s,d)=>s+Math.max(0,Number(d?.qty||0)),0);
+        return n+Math.max(0,produced-dispatched);
       },0);
       const latest=g.latestUpdatedAt?new Date(g.latestUpdatedAt).toLocaleString():'-';
-      const stageLabel=dispatchBalance>0 && partialDispatchedQty>0
-        ? `Partially Dispatched • ${money(dispatchBalance)} Remaining`
-        : dispatchBalance>0 && productionQty>0
+      const stageLabel=dispatchBalance>0 && productionQty>0
         ? 'Production active • Partial dispatch ready'
         : finishedQty>0||dispatchBalance>0
         ? 'Finished — Dispatch Ready'
