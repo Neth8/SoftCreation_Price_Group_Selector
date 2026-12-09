@@ -169,6 +169,143 @@ function downloadFile(url, destPath, onProgress, redirectCount = 0) {
 
 ipcMain.handle('spgs-updater:get-version', () => app.getVersion());
 
+ipcMain.handle('spgs-printer:list', async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return [];
+  const list = await mainWindow.webContents.getPrintersAsync();
+  return (Array.isArray(list) ? list : []).map((p) => ({
+    name: p.name,
+    displayName: p.displayName || p.name,
+    description: p.description || '',
+    status: p.status,
+    isDefault: !!p.isDefault,
+  }));
+});
+
+function sendRawToWindowsPrinter(printerName, buffer, docName = 'SoftCreation Label') {
+  return new Promise((resolve, reject) => {
+    if (!printerName) return reject(new Error('No printer selected'));
+    const tmpBin = path.join(os.tmpdir(), `spgs_raw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.bin`);
+    const tmpPs = path.join(os.tmpdir(), `spgs_raw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.ps1`);
+    fs.writeFileSync(tmpBin, buffer);
+
+    const safePrinter = String(printerName).replace(/'/g, "''");
+    const safeDoc = String(docName || 'SoftCreation Raw Print').replace(/'/g, "''");
+    const safeBin = tmpBin.replace(/'/g, "''");
+
+    const psCode = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+
+public class SpgsRawPrinter {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public class DOCINFOA {
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDocName;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDataType;
+  }
+
+  [DllImport("winspool.Drv", EntryPoint = "OpenPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+  public static extern bool OpenPrinter(string szPrinter, out IntPtr hPrinter, IntPtr pd);
+
+  [DllImport("winspool.Drv", EntryPoint = "ClosePrinter", SetLastError = true)]
+  public static extern bool ClosePrinter(IntPtr hPrinter);
+
+  [DllImport("winspool.Drv", EntryPoint = "StartDocPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+  public static extern bool StartDocPrinter(IntPtr hPrinter, int level, [In, MarshalAs(UnmanagedType.LPStruct)] DOCINFOA di);
+
+  [DllImport("winspool.Drv", EntryPoint = "EndDocPrinter", SetLastError = true)]
+  public static extern bool EndDocPrinter(IntPtr hPrinter);
+
+  [DllImport("winspool.Drv", EntryPoint = "StartPagePrinter", SetLastError = true)]
+  public static extern bool StartPagePrinter(IntPtr hPrinter);
+
+  [DllImport("winspool.Drv", EntryPoint = "EndPagePrinter", SetLastError = true)]
+  public static extern bool EndPagePrinter(IntPtr hPrinter);
+
+  [DllImport("winspool.Drv", EntryPoint = "WritePrinter", SetLastError = true)]
+  public static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, int dwCount, out int dwWritten);
+
+  public static void SendFile(string printerName, string filePath, string docName) {
+    byte[] bytes = File.ReadAllBytes(filePath);
+    IntPtr hPrinter = IntPtr.Zero;
+    if (!OpenPrinter(printerName, out hPrinter, IntPtr.Zero)) {
+      throw new Exception("OpenPrinter failed for '" + printerName + "' (Win32 error " + Marshal.GetLastWin32Error() + ")");
+    }
+    try {
+      DOCINFOA di = new DOCINFOA();
+      di.pDocName = docName;
+      di.pDataType = "RAW";
+      if (!StartDocPrinter(hPrinter, 1, di)) {
+        throw new Exception("StartDocPrinter failed (Win32 error " + Marshal.GetLastWin32Error() + ")");
+      }
+      try {
+        if (!StartPagePrinter(hPrinter)) {
+          throw new Exception("StartPagePrinter failed (Win32 error " + Marshal.GetLastWin32Error() + ")");
+        }
+        try {
+          IntPtr ptr = Marshal.AllocCoTaskMem(bytes.Length);
+          try {
+            Marshal.Copy(bytes, 0, ptr, bytes.Length);
+            int written = 0;
+            if (!WritePrinter(hPrinter, ptr, bytes.Length, out written)) {
+              throw new Exception("WritePrinter failed (Win32 error " + Marshal.GetLastWin32Error() + ")");
+            }
+          } finally {
+            Marshal.FreeCoTaskMem(ptr);
+          }
+        } finally {
+          EndPagePrinter(hPrinter);
+        }
+      } finally {
+        EndDocPrinter(hPrinter);
+      }
+    } finally {
+      ClosePrinter(hPrinter);
+    }
+  }
+}
+"@
+[SpgsRawPrinter]::SendFile('${safePrinter}', '${safeBin}', '${safeDoc}')
+Write-Output "RAW_PRINT_OK"
+`;
+    fs.writeFileSync(tmpPs, psCode, 'utf8');
+
+    const child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpPs],
+      { windowsHide: true }
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
+    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    child.on('error', (err) => {
+      try { fs.unlinkSync(tmpBin); } catch (_) {}
+      try { fs.unlinkSync(tmpPs); } catch (_) {}
+      reject(err);
+    });
+    child.on('close', (code) => {
+      try { fs.unlinkSync(tmpBin); } catch (_) {}
+      try { fs.unlinkSync(tmpPs); } catch (_) {}
+      if (code === 0 && stdout.includes('RAW_PRINT_OK')) {
+        resolve({ ok: true, bytes: buffer.length });
+      } else {
+        reject(new Error((stderr || stdout || `Raw print failed (exit ${code})`).trim()));
+      }
+    });
+  });
+}
+
+ipcMain.handle('spgs-printer:send-raw', async (_event, { printerName, base64Data, docName }) => {
+  if (!printerName) throw new Error('Select a printer in the Printers tab first.');
+  const buf = Buffer.from(String(base64Data || ''), 'base64');
+  if (!buf.length) throw new Error('Empty print payload');
+  return sendRawToWindowsPrinter(printerName, buf, docName || 'SoftCreation SPGS');
+});
+
 ipcMain.handle('spgs-updater:download-and-install', async (event, { url, fileName }) => {
   if (!url) throw new Error('Missing installer URL');
   const safeName = String(fileName || 'SoftCreation-SPGS-Update.exe').replace(/[^a-zA-Z0-9._-]/g, '_');

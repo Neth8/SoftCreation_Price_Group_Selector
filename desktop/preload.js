@@ -13,3 +13,10 @@ contextBridge.exposeInMainWorld('SpgsDesktopUpdater', {
     return () => ipcRenderer.removeListener('spgs-updater:progress', handler);
   },
 });
+
+contextBridge.exposeInMainWorld('SpgsDesktopPrinter', {
+  platform: 'windows',
+  listPrinters: () => ipcRenderer.invoke('spgs-printer:list'),
+  sendRawBase64: (printerName, base64Data, docName) =>
+    ipcRenderer.invoke('spgs-printer:send-raw', { printerName, base64Data, docName }),
+});
