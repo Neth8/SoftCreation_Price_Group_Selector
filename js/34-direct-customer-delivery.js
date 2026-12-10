@@ -274,6 +274,7 @@
     r.dispatches.push(d);
     r.dispatch=d;
     r.status=qty<avail?'Finished':'Dispatched';
+    const createdBalance=r.status==='Dispatched'&&typeof window.spgsAutoCreateBalanceJobV2026==='function'?window.spgsAutoCreateBalanceJobV2026(r):null;
 
     const historyDestination=d.directToCustomer
       ? `Direct customer: ${d.directDelivery.customerName}`
@@ -302,12 +303,15 @@
     closeModal('dispatchNoteModal');
     renderProductionBoard();
     renderStoresQueueV8();
+    try{renderProductionProducts();}catch(_){}
     downloadDispatchPDFV81(d.id);
 
     toast(
-      d.directToCustomer
-        ? 'Direct customer dispatch locked. Dispatch Note PDF generated.'
-        : 'Dispatch locked. Dispatch Note PDF generated.'
+      createdBalance
+        ? `Dispatch locked (${money(qty)} rolls). Balance job ${createdBalance.orderNo} (${money(createdBalance.requestQty)} rolls) added to Products tab!`
+        : (d.directToCustomer
+          ? 'Direct customer dispatch locked. Dispatch Note PDF generated.'
+          : 'Dispatch locked. Dispatch Note PDF generated.')
     );
   };
   try{confirmDispatchLoadingV81=window.confirmDispatchLoadingV81}catch(_){}
