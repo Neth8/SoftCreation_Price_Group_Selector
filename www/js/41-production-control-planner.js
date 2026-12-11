@@ -1073,8 +1073,23 @@ function pcRequestDetailHTML(r){
 }
 window.pcApproveRequest=async function(id){
   try{await pcCheckDispatchSafe()}catch(e){pcOrdexaReady=false;toast('Approval blocked: '+e.message);return}
-  const disputed=pcCloud.allocations.filter(a=>pcRequestLines(id).some(l=>l.id===a.request_line_id)).filter(a=>{const so=(state.salesOrders||[]).find(s=>s.id===a.source_so_id);return so&&pcDispatchedForSOLine(so,a.source_so_line_index)>0});
-  if(disputed.length){toast('Approval blocked: '+disputed.length+' allocated SO lines already have dispatches. Reconcile/revise request first.');return}
+  const disputed=pcCloud.allocations
+    .filter(a=>pcRequestLines(id).some(l=>l.id===a.request_line_id))
+    .filter(a=>{
+      const so=(state.salesOrders||[]).find(s=>s.id===a.source_so_id);
+      if(!so)return false;
+      const line=(so.lines||[])[Number(a.source_so_line_index)];
+      if(!line)return false;
+      const ordered=pcNum(line.qty),cancelled=pcNum(line.cancelledQty);
+      const dispatched=Math.min(ordered,pcDispatchedForSOLine(so,a.source_so_line_index));
+      const remaining=Math.max(0,ordered-dispatched-cancelled);
+      return pcNum(a.allocated_qty)>remaining+0.001;
+    });
+  if(disputed.length){
+    const details=disputed.slice(0,3).map(a=>a.source_so_no||a.source_so_id).join(', ');
+    toast('Approval blocked: '+disputed.length+' allocated SO line(s) ('+details+') exceed remaining undispatched qty. Revise request first.');
+    return;
+  }
 
   const role=String(currentUser?.role||'').toLowerCase();
   if(role==='sales')return toast('Sales users cannot approve Production Control requests.');
