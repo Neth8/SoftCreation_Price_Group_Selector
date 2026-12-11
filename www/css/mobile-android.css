@@ -799,3 +799,60 @@ html[data-theme="dark"] .login-box .field input {
   -webkit-text-fill-color: #f1f5f9 !important;
   border-color: #2c4159 !important;
 }
+
+/* Dark Mode fix for Production Control modals (.pc-line-detail, .pc-message, .pc-card, etc.) */
+html[data-theme="dark"] .pc-card,
+html[data-theme="dark"] .pc-line-detail,
+html[data-theme="dark"] .pc-audit,
+html[data-theme="dark"] .pc-chat,
+html[data-theme="dark"] .jbr-entry-card-v1055,
+html[data-theme="dark"] .sc-jbr-entry-v2026,
+html[data-theme="dark"] .printer-device-card-v1124,
+html[data-theme="dark"] .printer-usb-hero-v1124 {
+  background: #132030 !important;
+  color: #e2e8f0 !important;
+  border-color: #25394f !important;
+}
+
+html[data-theme="dark"] .pc-message,
+html[data-theme="dark"] .pc-pill:not(.green),
+html[data-theme="dark"] .pc-muted {
+  background: #1b2b3e !important;
+  color: #e2e8f0 !important;
+  border-color: #2c4159 !important;
+}
+
+html[data-theme="dark"] .pc-muted {
+  background: transparent !important;
+  color: #94a3b8 !important;
+}
+
+html[data-theme="dark"] .pc-line-detail b,
+html[data-theme="dark"] .pc-line-detail strong,
+html[data-theme="dark"] .pc-line-detail h4,
+html[data-theme="dark"] .pc-message b,
+html[data-theme="dark"] .pc-message strong,
+html[data-theme="dark"] .pc-card h3,
+html[data-theme="dark"] .pc-card b,
+html[data-theme="dark"] .pc-card strong {
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] .pc-line-detail small,
+html[data-theme="dark"] .pc-line-detail span,
+html[data-theme="dark"] .pc-line-detail p,
+html[data-theme="dark"] .pc-message span {
+  color: #cbd5e1 !important;
+}
+
+/* Smooth scrolling & rendering performance optimizations */
+.view.active .table tbody tr,
+.view.active .device-card,
+.view.active .prod-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 64px;
+}
+
+.modal-card {
+  will-change: transform;
+}

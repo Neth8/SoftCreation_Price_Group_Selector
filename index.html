@@ -520,6 +520,7 @@
                     </div>
                     <div class="field"><label>Pieces / Roll</label><input id="calcPcs" type="number" min="1" step="1"
                         value="1000" oninput="if(typeof calculateLabelPrice==='function')calculateLabelPrice()" onchange="if(typeof calculateLabelPrice==='function')calculateLabelPrice()"></div>
+                    <div class="field"><label>Core Size (inch)</label><input id="calcCoreSize" type="text" value="1" placeholder="1" oninput="if(typeof calculateLabelPrice==='function')calculateLabelPrice()" onchange="if(typeof calculateLabelPrice==='function')calculateLabelPrice()"></div>
                   </div>
                   <div id="calcResults" class="price-results"></div>
                   <div class="master-actions">
@@ -1070,6 +1071,7 @@
           <div class="field"><label>Material</label><input id="itmMaterial" placeholder="UVDT" /></div>
           <div class="field"><label>Layout</label><input id="itmLayout" placeholder="1UP" /></div>
           <div class="field"><label>Pieces / Roll</label><input id="itmPcs" type="number" placeholder="2000" /></div>
+          <div class="field"><label>Core Size (inch)</label><input id="itmCoreSize" type="text" value="1" placeholder="1" /></div>
           <div class="field"><label>Unit</label><select id="itmUnit">
               <option>Rolls</option>
               <option>Pcs</option>

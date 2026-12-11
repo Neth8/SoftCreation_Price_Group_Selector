@@ -31,13 +31,13 @@ const LABEL_PRICING={
 };
 let selectedCalcTier='hasitha',lastLabelCalc=null;
 function calculateLabelPrice(){
-  const material=$('calcMaterial')?.value,w=Number($('calcWidth')?.value),h=Number($('calcHeight')?.value),ups=Number($('calcUps')?.value),pcs=Number($('calcPcs')?.value);
+  const material=$('calcMaterial')?.value,w=Number($('calcWidth')?.value),h=Number($('calcHeight')?.value),ups=Number($('calcUps')?.value),pcs=Number($('calcPcs')?.value),coreSize=String($('calcCoreSize')?.value||'1').trim()||'1';
   if(!material||!(w>0)||!(h>0)||!(ups>0)||!(pcs>0)){lastLabelCalc=null;$('calcResults').innerHTML='';$('calcCost').textContent='0.00';$('calcSelected').textContent='None';return}
   const p=state.settings.pricing||DEFAULT_PRICING,pageWidth=(w*ups)+3+(ups-1),area=(pcs/ups)*(h+2.75)*pageWidth/1000000,materialCost=p.materialRates[material]*area,packing=(p.strappingRoll/150*35/100)+(p.stretchFilm/30000*35);
   const fullCost=materialCost+p.core+packing+(p.service*area);
   const scaleCost=materialCost+p.core+packing+(p.scaleService*area);
   const customer=state.customers.find(c=>c.id===$('customerSelect')?.value);let categories=(state.priceCategories||[]).filter(t=>t.active!==false&&(t.appliesTo||['label']).includes('label'));if(customer?.priceCategoryIds?.length)categories=categories.filter(t=>customer.priceCategoryIds.includes(t.id));if(currentUser?.role!=='admin'&&currentUser?.priceCategoryIds?.length)categories=categories.filter(t=>currentUser.priceCategoryIds.includes(t.id));const prices=categories.map(t=>({...t,factor:Number(t.factor)||1/(1-Number(t.margin||0)/100),price:(t.base==='scale'?scaleCost:fullCost)*(Number(t.factor)||1/(1-Number(t.margin||0)/100))}));
-  if(!prices.length){lastLabelCalc=null;$('calcResults').innerHTML='<div class="notice">No price category is assigned to your user account for this customer.</div>';$('calcCost').textContent=money(fullCost);$('calcSelected').textContent='No permitted category';return}lastLabelCalc={material,w,h,ups,pcs,pageWidth,area,materialCost,coreCost:p.core,packingCost:packing,costWithoutService:materialCost+p.core+packing,fullCost,scaleCost,pricingSnapshot:JSON.parse(JSON.stringify(p)),prices};
+  if(!prices.length){lastLabelCalc=null;$('calcResults').innerHTML='<div class="notice">No price category is assigned to your user account for this customer.</div>';$('calcCost').textContent=money(fullCost);$('calcSelected').textContent='No permitted category';return}lastLabelCalc={material,w,h,ups,pcs,coreSize,pageWidth,area,materialCost,coreCost:p.core,packingCost:packing,costWithoutService:materialCost+p.core+packing,fullCost,scaleCost,pricingSnapshot:JSON.parse(JSON.stringify(p)),prices};
   $('calcCost').textContent=money(fullCost);
   $('calcResults').innerHTML=prices.map(t=>`<button type="button" class="price-option ${(t.hasitha||t.approval)?'hasitha':''} ${t.id===selectedCalcTier?'selected':''}" onclick="selectCalcTier('${t.id}')"><div class="tier">${esc(t.name)}${t.approval?' 🔒':''}</div><div class="inc">LKR ${money(t.price)}</div><div class="ex">Excl. VAT: ${money(t.price/(1+p.vat/100))}</div></button>`).join('');
   const chosen=prices.find(t=>t.id===selectedCalcTier)||prices[0];selectedCalcTier=chosen.id;$('calcSelected').textContent=`${chosen.name} — LKR ${money(chosen.price)}`;
@@ -53,12 +53,12 @@ function addCalculatedLabel(mode){
   const tier=lastLabelCalc.prices.find(t=>t.id===selectedCalcTier);if(!tier)return toast('Select a price');if(tier.approval&&!calcManagerApproved&&!managerOK(`add ${tier.name} to quotation`))return toast('Manager approval required');
   $('payMode').value=mode;$('validity').value=mode==='cash'?'7':'14';
   const qty=Math.max(1,Number($('calcQty').value||1));
-  const item=upsertCalculatedLabelMaster(tier,mode);appendLine({itemId:item.id,desc:'ELP',size:item.size,material:item.material,layout:item.layout,pcs:item.pcs,qty,unit:'Rolls',price:tier.price,packing:item.packing,use:true,priceTier:tier.name,managerApproved:tier.approval,costSnapshot:JSON.parse(JSON.stringify(item.costSnapshot))});
+  const item=upsertCalculatedLabelMaster(tier,mode);appendLine({itemId:item.id,desc:'ELP',size:item.size,material:item.material,layout:item.layout,pcs:item.pcs,coreSize:item.coreSize||'1',qty,unit:'Rolls',price:tier.price,packing:item.packing,use:true,priceTier:tier.name,managerApproved:tier.approval,costSnapshot:JSON.parse(JSON.stringify(item.costSnapshot))});
   updateCustomerPriceHistory(item,tier.price,mode,tier.name);audit('ADD_LABEL',`${item.size} ${item.material} ${tier.name} ${mode} LKR ${tier.price.toFixed(2)}`);saveState();refreshCustomerPick();renderItems();toast(`${tier.name} price added as ${mode.toUpperCase()}`);renderCurrent()
 }
 function labelKey(x){return [Number(x.w??String(x.size||'').split(/mm\s*x\s*/i)[0]),Number(x.h??String(x.size||'').split(/mm\s*x\s*/i)[1]),String(x.material||''),Number(x.ups??String(x.layout||'').replace(/\D/g,'')),Number(x.pcs||0)].join('|').toLowerCase()}
 function makeLabelCostSnapshot(tier){const p=lastLabelCalc.pricingSnapshot,scale=tier?.id==='scale',costPerRoll=scale?lastLabelCalc.scaleCost:lastLabelCalc.fullCost;return {kind:'label',capturedAt:new Date().toISOString(),tier:tier?.name||'',area:lastLabelCalc.area,material:lastLabelCalc.material,materialRate:p.materialRates[lastLabelCalc.material],materialCost:lastLabelCalc.materialCost,coreCost:lastLabelCalc.coreCost,packingCost:lastLabelCalc.packingCost,serviceRate:scale?p.scaleService:p.service,serviceCost:(scale?p.scaleService:p.service)*lastLabelCalc.area,costWithoutService:lastLabelCalc.costWithoutService,costPerRoll,vatInputPerRoll:lastLabelCalc.costWithoutService/(100+p.vat)*p.vat,pricing:p}}
-function upsertCalculatedLabelMaster(tier,mode){const key=labelKey(lastLabelCalc),existing=state.items.find(i=>i.labelKey===key||labelKey(i)===key),price=tier.price;const item=existing||{id:uid('item'),desc:'System Calculated Label Roll',unit:'Rolls',vatIncl:'yes'};Object.assign(item,{labelKey:key,size:`${lastLabelCalc.w}mm x ${lastLabelCalc.h}mm`,material:lastLabelCalc.material,layout:`${lastLabelCalc.ups}UP`,pcs:lastLabelCalc.pcs,packing:packingLabel(state.settings.packing,state.settings.packingQty),lastTier:tier.name,costSnapshot:makeLabelCostSnapshot(tier),lastUpdated:new Date().toISOString()});if(mode==='cash')item.cash=price;else item.creditPrice=price;if(!existing)state.items.push(item);return item}
+function upsertCalculatedLabelMaster(tier,mode){const key=labelKey(lastLabelCalc),existing=state.items.find(i=>i.labelKey===key||labelKey(i)===key),price=tier.price;const item=existing||{id:uid('item'),desc:'System Calculated Label Roll',unit:'Rolls',vatIncl:'yes',coreSize:'1'};Object.assign(item,{labelKey:key,size:`${lastLabelCalc.w}mm x ${lastLabelCalc.h}mm`,material:lastLabelCalc.material,layout:`${lastLabelCalc.ups}UP`,pcs:lastLabelCalc.pcs,coreSize:lastLabelCalc.coreSize||item.coreSize||'1',packing:packingLabel(state.settings.packing,state.settings.packingQty),lastTier:tier.name,costSnapshot:makeLabelCostSnapshot(tier),lastUpdated:new Date().toISOString()});if(mode==='cash')item.cash=price;else item.creditPrice=price;if(!existing)state.items.push(item);return item}
 function saveCalculatedToMaster(){calculateLabelPrice();if(!lastLabelCalc)return toast('Complete the calculation');const tier=lastLabelCalc.prices.find(t=>t.id===selectedCalcTier);if(tier.approval&&!managerOK(`save ${tier.name} to master`))return;const item=upsertCalculatedLabelMaster(tier,$('payMode').value||'cash');audit('SAVE_LABEL_MASTER',`${item.size} ${item.material}`);saveState();refreshCustomerPick();renderItems();toast('Label Master updated')}
 function updateCustomerPriceHistory(item,price,mode,tier){const cid=$('customerSelect').value,c=state.customers.find(x=>x.id===cid);if(!c)return;c.priceHistory=c.priceHistory||[];const key=item.labelKey||labelKey(item);c.priceHistory.unshift({id:uid('price'),key,itemId:item.id,size:item.size,material:item.material,layout:item.layout,pcs:item.pcs,price,mode,tier,date:today(),user:currentUser?.display||''});c.priceHistory=c.priceHistory.slice(0,500)}
 function saveCalculatedForCustomer(){const c=state.customers.find(x=>x.id===$('customerSelect').value);if(!c)return toast('Select a customer first');calculateLabelPrice();const tier=lastLabelCalc?.prices.find(t=>t.id===selectedCalcTier);if(!tier)return;if(tier.approval&&!managerOK(`save ${tier.name} for customer`))return;const item=upsertCalculatedLabelMaster(tier,$('payMode').value||'cash');updateCustomerPriceHistory(item,tier.price,$('payMode').value||'cash',tier.name);audit('SAVE_CUSTOMER_PRICE',`${c.name}: ${item.size} LKR ${tier.price.toFixed(2)}`);saveState();showCustomerPriceSuggestion();toast('Customer price history updated')}
@@ -1457,16 +1457,42 @@ function renderDocLists(){
     console.warn('renderDocLists error caught safely:',err);
   }
 }
+window.cancelQuotationV2026=function(id){
+  if(String(currentUser?.role||'').toLowerCase()!=='admin')return toast('Only Admin can cancel a quotation.');
+  const d=(state.docs||[]).find(x=>x.id===id&&x.type==='Q');
+  if(!d)return toast('Quotation not found');
+  if(d.cancelled||d.status==='Cancelled')return toast('This quotation is already cancelled.');
+  const reason=prompt(`Cancel Quotation ${d.serial} (${d.customer?.name||''})\n\nEnter cancellation reason (required — visible to all users):`,'');
+  if(reason===null)return;
+  const clean=String(reason).trim();
+  if(!clean)return toast('Cancellation reason is required.');
+  d.status='Cancelled';
+  d.cancelled=true;
+  d.cancelledReason=clean;
+  d.cancelledBy=currentUser?.display||currentUser?.username||'Admin';
+  d.cancelledByUser=currentUser?.username||'admin';
+  d.cancelledAt=new Date().toISOString();
+  audit('CANCEL_QUOTATION',`${d.serial} | Reason: ${clean}`);
+  saveState();
+  renderDocLists();
+  toast(`Quotation ${d.serial} cancelled.`);
+};
 function docTable(arr,isQ){
   if(!arr.length)return '<div class="empty">No documents found.</div>';
+  const isAdmin=String(currentUser?.role||'').toLowerCase()==='admin';
   return `<table class="table"><thead><tr><th>Document</th><th>Customer</th><th>PO / Ref</th><th>Mode</th><th>Total</th><th>Status / Link</th><th>Actions</th></tr></thead><tbody>${arr.map(d=>{
     const t=docTotals(d),
       replacement=d.replacedBy?state.docs.find(x=>x.id===d.replacedBy):null,
       source=d.sourceQuoteId?state.docs.find(x=>x.id===d.sourceQuoteId):null,
+      isCancelled=Boolean(d.cancelled||d.status==='Cancelled'),
       generatedPI=isQ?state.docs.find(x=>x.type==='PI'&&(x.sourceQuoteId===d.id||(x.sourceQuoteSerial===d.serial&&(!x.customer?.name||String(x.customer.name).trim().toLowerCase()===String(d.customer?.name).trim().toLowerCase()))||(x.core===d.core&&x.category===d.category&&String(x.customer?.name||'').trim().toLowerCase()===String(d.customer?.name||'').trim().toLowerCase()))):null;
 
     let status='';
-    if(d.replacedBy){
+    if(isCancelled){
+      status=`<span class="tag" style="background:#fee2e2;color:#b91c1c;font-weight:800">CANCELLED</span>`+
+        `<div class="small" style="color:#dc2626;font-weight:700;margin-top:3px">Reason: ${esc(d.cancelledReason||'Cancelled by admin')}</div>`+
+        `<div class="small">By ${esc(d.cancelledBy||'Admin')}${d.cancelledAt?' • '+esc(new Date(d.cancelledAt).toLocaleString()):''}</div>`;
+    }else if(d.replacedBy){
       status=`<span class="tag replaced">REPLACED</span><div class="small">Use ${esc(replacement?.serial||'new revision')}</div>`;
     }else if(isQ&&generatedPI){
       status=`<span class="tag pi-generated">PI GENERATED</span><div class="small">${esc(generatedPI.serial)}</div>`;
@@ -1477,8 +1503,8 @@ function docTable(arr,isQ){
     }
 
     const pdfBtn=`<button class="btn green sm" onclick="downloadSavedPDF('${d.id}')">PDF</button>`;
-    const qActions=isQ&&!d.replacedBy
-      ? `<button class="btn amber sm" onclick="reviseQuote('${d.id}')">Revise</button>${!generatedPI?`<button class="btn navy sm" onclick="convertQuote('${d.id}')">PI</button>`:''}`
+    const qActions=isQ&&!d.replacedBy&&!isCancelled
+      ? `<button class="btn amber sm" onclick="reviseQuote('${d.id}')">Revise</button>${!generatedPI?`<button class="btn navy sm" onclick="convertQuote('${d.id}')">PI</button>`:''}${isAdmin?`<button class="btn red sm" onclick="cancelQuotationV2026('${d.id}')">Cancel</button>`:''}`
       : '';
 
     return `<tr>
@@ -2025,7 +2051,7 @@ function renderItems(){
     const cp=Number(i.creditPrice||Number(i.cash||0)*(1+Number(i.creditMarkup||0)/100));
     const imgSrc=i.imageUrl||i.image||'';
     const imgHtml=scMasterImageOrPlaceholder(imgSrc,'label',i.desc||'Label Item');
-    const spec=[i.size,i.material,i.layout,i.pcs?i.pcs+' PCS':''].filter(Boolean).join(' • ');
+    const spec=[i.size,i.material,i.layout,i.pcs?i.pcs+' PCS':'',`Core: ${i.coreSize||'1'}"`].filter(Boolean).join(' • ');
     return `<div class="device-card sc-item-master-card">
       ${imgHtml}
       <b style="font-size:13px">${esc(i.desc||'ELP')}</b>
@@ -2044,7 +2070,7 @@ function renderItems(){
 function openItemModal(id=''){
   if(!id)return toast('Create labels from the pricing calculator');
   const i=state.items.find(x=>x.id===id);
-  $('itmId').value=i?.id||'';$('itmDesc').value=i?.desc||'';$('itmSize').value=i?.size||'';$('itmMaterial').value=i?.material||'';$('itmLayout').value=i?.layout||'';$('itmPcs').value=i?.pcs||'';$('itmUnit').value=i?.unit||'Rolls';
+  $('itmId').value=i?.id||'';$('itmDesc').value=i?.desc||'';$('itmSize').value=i?.size||'';$('itmMaterial').value=i?.material||'';$('itmLayout').value=i?.layout||'';$('itmPcs').value=i?.pcs||'';if($('itmCoreSize'))$('itmCoreSize').value=String(i?.coreSize??'1');$('itmUnit').value=i?.unit||'Rolls';
   const p=parsePackingLabel(i?.packing||packingLabel(state.settings.packing,state.settings.packingQty));
   $('itmPacking').value=i?'box':'default';
   if(i?.packing?.toLowerCase().includes('pack')&&!i.packing.toLowerCase().includes('box'))$('itmPacking').value='pack';
@@ -2083,7 +2109,8 @@ async function saveItem(){
       }catch(_){}
     }
   }
-  const i={id,desc:$('itmDesc').value.trim()||'Item',size:$('itmSize').value.trim(),material:$('itmMaterial').value.trim(),layout:$('itmLayout').value.trim(),pcs:$('itmPcs').value,unit:$('itmUnit').value,packing,cash:Number($('itmCash').value||0),creditMarkup:Number($('itmCreditMarkup').value||0),vatIncl:$('itmVatIncl').value,image,imageUrl,imagePath};
+  const coreSize=String($('itmCoreSize')?.value||'1').trim()||'1';
+  const i={id,desc:$('itmDesc').value.trim()||'Item',size:$('itmSize').value.trim(),material:$('itmMaterial').value.trim(),layout:$('itmLayout').value.trim(),pcs:$('itmPcs').value,coreSize,unit:$('itmUnit').value,packing,cash:Number($('itmCash').value||0),creditMarkup:Number($('itmCreditMarkup').value||0),vatIncl:$('itmVatIncl').value,image,imageUrl,imagePath};
   const x=state.items.findIndex(v=>v.id===id);if(x>=0)state.items[x]=i;else state.items.push(i);
   saveState();refreshCustomerPick();renderItems();closeModal('itemModal');toast('Item saved')
 }

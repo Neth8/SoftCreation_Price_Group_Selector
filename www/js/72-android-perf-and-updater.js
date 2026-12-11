@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const SPGS_APK_VERSION = '1.1.41';
+  const SPGS_APK_VERSION = '1.1.42';
   const SPGS_GITHUB_REPO = 'Neth8/SoftCreation_Price_Group_Selector';
   const isCapacitorNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   const isDesktopElectron = !!(window.SpgsDesktopUpdater && typeof window.SpgsDesktopUpdater.downloadAndInstall === 'function');
@@ -525,7 +525,7 @@
         return;
       }
 
-      const roots = document.querySelectorAll('.view.active, .modal.open, .modal[style*="flex"], .modal[style*="block"], #spgsApkUpdaterModal, #spgsInvModal91');
+      const roots = document.querySelectorAll('.view.active, .modal.show, .modal.open, .modal[style*="flex"], .modal[style*="block"], #spgsApkUpdaterModal, #spgsInvModal91');
       roots.forEach((root) => {
         const nodes = root.querySelectorAll('div, span, p, b, strong, small, label, td, th, h1, h2, h3, h4, h5, a, li, summary');
         nodes.forEach((el) => {
@@ -534,12 +534,19 @@
           const cs = getComputedStyle(el);
           const col = parseRgb(cs.color);
           if (!col || col.a < 0.3) return;
-          // Dark text (luminance < 0.36) on a dark background -> boost to crisp light slate
-          if (lum(col) < 0.36 && !hasLightBgAncestor(el)) {
+          const onLight = hasLightBgAncestor(el);
+          const L = lum(col);
+          // Dark text on dark background -> boost to crisp light slate
+          if (L < 0.36 && !onLight) {
             el.dataset.spgsOrigColor = el.style.color || '';
             el.dataset.spgsDarkColor = '1';
             const isHeading = /^(H[1-5]|B|STRONG|TH)$/.test(el.tagName) || parseInt(cs.fontWeight, 10) >= 700;
             el.style.setProperty('color', isHeading ? '#f1f5f9' : '#cbd5e1', 'important');
+          } else if (L > 0.72 && onLight) {
+            // Light text accidentally placed on a light/white card -> darken for crisp readability
+            el.dataset.spgsOrigColor = el.style.color || '';
+            el.dataset.spgsDarkColor = '1';
+            el.style.setProperty('color', '#0f172a', 'important');
           }
         });
       });
@@ -551,7 +558,7 @@
       t = setTimeout(() => {
         t = null;
         sweep();
-      }, 150);
+      }, 260);
     };
 
     sweep();
@@ -567,6 +574,76 @@
     } catch (_) {}
   }
 
+  /* -------------------------------------------------------------------------
+   * 7. Native Android APK File Download Bridge (PDFs, Images, Blob & Data URLs)
+   * ------------------------------------------------------------------------- */
+  function initAndroidNativeDownloads() {
+    if (!isCapacitorNative) return;
+    const plugin = window.Capacitor?.Plugins?.SpgsUpdater;
+    if (!plugin || typeof plugin.saveFile !== 'function') return;
+
+    function guessMime(name, fallback) {
+      const n = String(name || '').toLowerCase();
+      if (n.endsWith('.pdf')) return 'application/pdf';
+      if (n.endsWith('.png')) return 'image/png';
+      if (n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image/jpeg';
+      if (n.endsWith('.svg')) return 'image/svg+xml';
+      if (n.endsWith('.csv')) return 'text/csv';
+      return fallback || 'application/octet-stream';
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = String(reader.result || '');
+          const idx = res.indexOf(',');
+          resolve(idx >= 0 ? res.slice(idx + 1) : res);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    const origClick = HTMLAnchorElement.prototype.click;
+    if (origClick.__spgsAndroidDlWrapped) return;
+    HTMLAnchorElement.prototype.click = function () {
+      try {
+        const href = String(this.getAttribute('href') || this.href || '');
+        const hasDl = this.hasAttribute('download') || !!this.download;
+        if (hasDl && (href.startsWith('blob:') || href.startsWith('data:'))) {
+          const rawName = String(this.download || 'SoftCreation_Document.pdf').trim() || 'SoftCreation_Document.pdf';
+          (async () => {
+            try {
+              let base64 = '';
+              let mimeType = guessMime(rawName, 'application/pdf');
+              if (href.startsWith('data:')) {
+                const m = href.match(/^data:([^;,]+)?/i);
+                if (m && m[1]) mimeType = m[1];
+                const comma = href.indexOf(',');
+                base64 = comma >= 0 ? href.slice(comma + 1) : '';
+              } else {
+                const resp = await fetch(href);
+                const blob = await resp.blob();
+                if (blob.type) mimeType = blob.type;
+                base64 = await blobToBase64(blob);
+              }
+              if (!base64) throw new Error('Could not read file bytes');
+              const saved = await plugin.saveFile({ base64, fileName: rawName, mimeType, openAfter: true });
+              window.toast?.(`✅ Saved to Downloads/SoftCreation/${saved?.fileName || rawName}`);
+            } catch (err) {
+              console.error('[SPGS Android Download]', err);
+              window.toast?.(`Download failed: ${err?.message || err}`);
+            }
+          })();
+          return;
+        }
+      } catch (_) {}
+      return origClick.apply(this, arguments);
+    };
+    HTMLAnchorElement.prototype.click.__spgsAndroidDlWrapped = true;
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       patchLoginUx();
@@ -574,6 +651,7 @@
       ensureMobileTableScrolling();
       initPdfPinchZoom();
       initDarkModeContrastGuard();
+      initAndroidNativeDownloads();
     });
   } else {
     patchLoginUx();
@@ -581,5 +659,6 @@
     ensureMobileTableScrolling();
     initPdfPinchZoom();
     initDarkModeContrastGuard();
+    initAndroidNativeDownloads();
   }
 })();

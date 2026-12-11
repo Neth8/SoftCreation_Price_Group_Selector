@@ -1,10 +1,14 @@
 package lk.softcreation.spgs;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -15,6 +19,7 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
@@ -128,6 +133,68 @@ public class SpgsUpdaterPlugin extends Plugin {
                 try { if (out != null) out.close(); } catch (Exception ignored) {}
                 try { if (in != null) in.close(); } catch (Exception ignored) {}
                 if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        final String base64 = call.getString("base64", "");
+        final String rawName = call.getString("fileName", "SoftCreation_Document.pdf");
+        final String mimeType = call.getString("mimeType", "application/pdf");
+        final boolean openAfter = call.getBoolean("openAfter", true);
+        if (base64 == null || base64.isEmpty()) {
+            call.reject("Empty file data");
+            return;
+        }
+        final String fileName = rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        final Context ctx = getContext();
+
+        new Thread(() -> {
+            try {
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                Uri savedUri = null;
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SoftCreation");
+                    savedUri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (savedUri == null) throw new Exception("MediaStore insert returned null");
+                    try (OutputStream os = ctx.getContentResolver().openOutputStream(savedUri)) {
+                        if (os == null) throw new Exception("Unable to open Downloads output stream");
+                        os.write(bytes);
+                        os.flush();
+                    }
+                } else {
+                    File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir != null && !dir.exists()) dir.mkdirs();
+                    File outFile = new File(dir != null ? dir : ctx.getCacheDir(), fileName);
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                        fos.write(bytes);
+                        fos.flush();
+                    }
+                    savedUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", outFile);
+                }
+
+                if (openAfter && savedUri != null) {
+                    try {
+                        Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                        viewIntent.setDataAndType(savedUri, mimeType);
+                        viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        viewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ctx.startActivity(Intent.createChooser(viewIntent, "Open " + fileName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception ignored) {}
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("fileName", fileName);
+                ret.put("uri", savedUri != null ? savedUri.toString() : "");
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Save file failed: " + e.getMessage());
             }
         }).start();
     }

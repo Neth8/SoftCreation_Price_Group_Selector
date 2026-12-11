@@ -107,6 +107,37 @@ function createWindow(port) {
   mainWindow.maximize();
   mainWindow.loadURL(`http://127.0.0.1:${port}/index.html`);
 
+  // Handle all PDF / Image / Blob / Data-URL downloads cleanly to Windows Downloads folder
+  mainWindow.webContents.session.on('will-download', (_event, item) => {
+    try {
+      const downloadsDir = app.getPath('downloads');
+      const rawName = String(item.getFilename() || 'SoftCreation_Download.pdf').replace(/[<>:"/\\|?*]/g, '_');
+      const ext = path.extname(rawName);
+      const base = path.basename(rawName, ext);
+      let savePath = path.join(downloadsDir, rawName);
+      let n = 1;
+      while (fs.existsSync(savePath) && n < 200) {
+        savePath = path.join(downloadsDir, `${base} (${n})${ext}`);
+        n++;
+      }
+      item.setSavePath(savePath);
+      item.once('done', (_e, state) => {
+        if (state === 'completed') {
+          try {
+            mainWindow?.webContents?.executeJavaScript(
+              `if(typeof toast==='function')toast('Saved to Downloads: ${path.basename(savePath).replace(/'/g, "\\'")}');`
+            );
+          } catch (_) {}
+          try {
+            shell.openPath(savePath);
+          } catch (_) {}
+        }
+      });
+    } catch (err) {
+      console.error('Desktop download handler error:', err);
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url && /^https?:\/\//i.test(url) && !url.startsWith(`http://127.0.0.1:${port}`)) {
       shell.openExternal(url);
