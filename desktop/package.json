@@ -1,6 +1,6 @@
 {
   "name": "softcreation-spgs-desktop",
-  "version": "1.1.40",
+  "version": "1.1.41",
   "private": true,
   "description": "SoftCreation SPGS Windows Desktop Application",
   "main": "main.js",
