@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const SPGS_APK_VERSION = '1.1.42';
+  const SPGS_APK_VERSION = '1.1.43';
   const SPGS_GITHUB_REPO = 'Neth8/SoftCreation_Price_Group_Selector';
   const isCapacitorNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   const isDesktopElectron = !!(window.SpgsDesktopUpdater && typeof window.SpgsDesktopUpdater.downloadAndInstall === 'function');
