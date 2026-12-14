@@ -1451,8 +1451,26 @@ function renderDocLists(){
       return searchable.includes(ps);
     });
 
-    if($('quoteList'))$('quoteList').innerHTML=docTable(q,true);
-    if($('piList'))$('piList').innerHTML=docTable(p,false);
+    if(!$('quoteSortV2026')&&$('quoteSearch')?.parentElement){
+      $('quoteSearch').insertAdjacentHTML('afterend','<select id="quoteSortV2026" onchange="renderDocLists()"><option value="added_desc">Sort: Latest Added</option><option value="updated_desc">Sort: Latest Updated</option><option value="added_asc">Sort: Oldest First</option></select>');
+    }
+    if(!$('piSortV2026')&&$('piSearch')?.parentElement){
+      $('piSearch').insertAdjacentHTML('afterend','<select id="piSortV2026" onchange="renderDocLists()"><option value="added_desc">Sort: Latest Added</option><option value="updated_desc">Sort: Latest Updated</option><option value="added_asc">Sort: Oldest First</option></select>');
+    }
+    const sortDocs=(arr,mode)=>{
+      const addedTs=d=>Number(d?.created||0)||(Date.parse(d?.createdAt||d?.date||0)||0);
+      const updTs=d=>Date.parse(d?.updatedAt||d?._spgsUpdatedAt||0)||addedTs(d);
+      return [...arr].sort((a,b)=>{
+        if(mode==='updated_desc')return updTs(b)-updTs(a);
+        if(mode==='added_asc')return addedTs(a)-addedTs(b);
+        return addedTs(b)-addedTs(a);
+      });
+    };
+    const qSorted=sortDocs(q,$('quoteSortV2026')?.value||'added_desc');
+    const pSorted=sortDocs(p,$('piSortV2026')?.value||'added_desc');
+
+    if($('quoteList'))$('quoteList').innerHTML=docTable(qSorted,true);
+    if($('piList'))$('piList').innerHTML=docTable(pSorted,false);
   }catch(err){
     console.warn('renderDocLists error caught safely:',err);
   }

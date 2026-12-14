@@ -691,14 +691,13 @@ async function spgsLoadSalesOrders(){
 }
 
 async function spgsSyncSalesOrders(force=false){
-  if(!spgsSalesOrderCloudReady)return;
   state.salesOrders=state.salesOrders||[];
   const changed=[];
   for(const r of state.salesOrders){
     if(r?.recoveredStoresOrder===true || r?.readOnly===true)continue; // Imported visibility rows are never written back.
     if(!r?.id)continue;
     const payload=spgsCleanV109Payload(r),sig=JSON.stringify(payload);
-    if(!force&&spgsSalesOrderHashes[r.id]===sig)continue;
+    if(!force&&spgsSalesOrderCloudReady&&spgsSalesOrderHashes[r.id]===sig)continue;
     const updated_at=new Date().toISOString();
     changed.push({
       workspace:SPGS_WORKSPACE,
@@ -717,6 +716,7 @@ async function spgsSyncSalesOrders(force=false){
     headers:{'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},
     body:JSON.stringify(changed)
   });
+  spgsSalesOrderCloudReady=true;
   changed.forEach(row=>{
     spgsSalesOrderHashes[row.id]=JSON.stringify(row.payload);
     const x=state.salesOrders.find(y=>y.id===row.id);if(x)x._spgsUpdatedAt=row.updated_at;
@@ -1092,70 +1092,104 @@ async function spgsStartProductionRealtime(){
     }
     spgsLastUsersJson=JSON.stringify(users);
   }
-  // READ-ONLY cross-user refresh, every 60 seconds while visible.
-  // Local edits are never sent by this routine. Saves continue through existing functions.
+  // Lightweight low-DB-usage delta polling (no WebSockets, only fetches rows changed since last cursor).
   let spgsPollRunning=false;
-  async function spgsPollCollection(field,load,ready){
+  const spgsDeltaCursors={};
+
+  function spgsMaxIso(list,fallback){
+    let best=fallback||'';
+    for(const item of (list||[])){
+      const ts=item?._spgsUpdatedAt||item?.updated_at||item?.updatedAt||'';
+      if(ts&&(!best||ts>best))best=ts;
+    }
+    return best;
+  }
+
+  function spgsRefreshActiveViewOnly(){
+    try{updateStats()}catch(_){}
+    const activeId=document.querySelector('.view.active')?.id||'';
+    if(activeId==='salesorders'&&typeof window.renderSalesOrders91==='function')return window.renderSalesOrders91();
+    if(activeId==='productionproducts'&&typeof window.renderProductionProducts==='function')return window.renderProductionProducts();
+    if(activeId==='productionsummary'&&typeof window.renderProductionBoard==='function')return window.renderProductionBoard();
+    if(activeId==='quoterequests'&&typeof window.renderQuoteRequests==='function')return window.renderQuoteRequests();
+    if(activeId==='purchaseorders'&&typeof window.renderPurchaseOrders==='function')return window.renderPurchaseOrders();
+    if(activeId==='dealerfulfilment'&&typeof window.renderDealerFulfilment==='function')return window.renderDealerFulfilment();
+    if((activeId==='quotations'||activeId==='pis')&&typeof window.renderDocLists==='function')return window.renderDocLists();
+    if(activeId==='stores'&&typeof window.renderStoresQueueV8==='function')return window.renderStoresQueueV8();
+    try{refreshAll()}catch(_){}
+  }
+
+  async function spgsDeltaPollTable(field,table,ready,hashMap){
     if(!ready)return false;
-    const remote=await load();
-    if(!Array.isArray(remote))return false;
+    const cursor=spgsDeltaCursors[field]||spgsMaxIso(state[field],'');
+    const filter=cursor?`&updated_at=gt.${encodeURIComponent(cursor)}`:'';
+    const rows=await spgsFetch(`/${table}?workspace=eq.${encodeURIComponent(SPGS_WORKSPACE)}${filter}&select=id,payload,updated_at&order=updated_at.desc&limit=100`);
+    if(!Array.isArray(rows)||!rows.length)return false;
     const local=Array.isArray(state[field])?state[field]:[];
-    // Keep newer local records and don't erase local-only records during a pull.
     const byId=new Map(local.filter(x=>x?.id).map(x=>[x.id,x]));
     let changed=false;
-    for(const item of remote){
+    for(const row of rows){
+      const item={...(row.payload||{}),_spgsUpdatedAt:row.updated_at};
+      if(!item.id)continue;
       const old=byId.get(item.id);
-      const remoteTime=Date.parse(item._spgsUpdatedAt||item.updatedAt||0)||0;
+      const remoteTime=Date.parse(row.updated_at||item.updatedAt||0)||0;
       const localTime=Date.parse(old?._spgsUpdatedAt||old?.updatedAt||0)||0;
-      if(!old||remoteTime>localTime){byId.set(item.id,item);changed=true}
+      if(!old||remoteTime>=localTime){
+        byId.set(item.id,item);
+        if(hashMap)hashMap[item.id]=spgsV109Signature(item);
+        changed=true;
+      }
+      if(!spgsDeltaCursors[field]||row.updated_at>spgsDeltaCursors[field])spgsDeltaCursors[field]=row.updated_at;
     }
-    if(changed)state[field]=[...byId.values()];
+    if(changed){
+      state[field]=[...byId.values()];
+    }
     return changed;
   }
+
   async function spgsSafePoll(){
     if(spgsPollRunning||!spgsReady||!currentUser||document.hidden||spgsSaving||spgsSaveTimer)return;
-    // Do not overwrite inputs while any form/dialog is being edited.
+    // Do not interrupt while an editing modal is open (search inputs are safe to keep live!).
     if(document.querySelector('.modal.show,.mi-modal-backdrop,.spgs-modal.show,[role="dialog"]:not([hidden])'))return;
-    if(document.activeElement?.matches('input,textarea,select,[contenteditable="true"]'))return;
     spgsPollRunning=true;
     try{
-      let changed=false;
-      const sources=[
-        ['productionRequests',spgsLoadProduction,true],
-        ['purchaseOrders',spgsLoadPurchaseOrders,spgsPurchaseCloudReady],
-        ['quoteRequests',spgsLoadQuoteRequests,spgsQuoteRequestCloudReady],
-        ['salesOrders',spgsLoadSalesOrders,spgsSalesOrderCloudReady],
-        ['dealerFulfilments',spgsLoadOrderFulfilments,spgsFulfilmentCloudReady]
+      const jobs=[
+        spgsDeltaPollTable('salesOrders','spgs_sales_orders',spgsSalesOrderCloudReady,spgsSalesOrderHashes),
+        spgsDeltaPollTable('productionRequests','spgs_production_requests',true,null),
+        spgsDeltaPollTable('quoteRequests','spgs_quote_requests',spgsQuoteRequestCloudReady,null),
+        spgsDeltaPollTable('purchaseOrders','spgs_purchase_orders',spgsPurchaseCloudReady,null),
+        spgsDeltaPollTable('dealerFulfilments','spgs_order_fulfilments',spgsFulfilmentCloudReady,spgsFulfilmentHashes)
       ];
-      for(const [field,load,ready] of sources){
-        try{if(await spgsPollCollection(field,load,ready))changed=true}
-        catch(e){console.warn('Polling '+field+' failed',e)}
-      }
-      // Per-record collections (customers/items/docs/devices/settings) are
-      // stored in spgs_entities; realtime is disabled, so poll those too.
       if(spgsEntityStoreReady){
-        try{
-          const rows=await spgsLoadEntities();
-          if(rows.length){
-            const signatures=rows.map(r=>spgsEntityKey(r.entity_type,r.id)+':'+spgsEntitySignature(r.payload,r.sort_order));
-            const remote=new Set(signatures);
-            const local=spgsEntityRowsFromState().map(r=>spgsEntityKey(r.entity_type,r.id)+':'+spgsEntitySignature(r.payload,r.sort_order));
-            if(signatures.length!==local.length || local.some(k=>!remote.has(k))){
-              spgsApplyEntityRows(rows,{replace:true});
-              changed=true;
-            }
-          }
-        }catch(e){console.warn('Entity polling failed',e)}
+        jobs.push((async()=>{
+          const cursor=spgsDeltaCursors.entities||'';
+          const filter=cursor?`&updated_at=gt.${encodeURIComponent(cursor)}`:'';
+          const rows=await spgsFetch(`/spgs_entities?workspace=eq.${encodeURIComponent(SPGS_WORKSPACE)}${filter}&select=entity_type,id,payload,sort_order,updated_at&order=updated_at.desc&limit=100`);
+          if(!Array.isArray(rows)||!rows.length)return false;
+          rows.forEach(r=>{if(!spgsDeltaCursors.entities||r.updated_at>spgsDeltaCursors.entities)spgsDeltaCursors.entities=r.updated_at;});
+          spgsApplyEntityRows(rows,{replace:false});
+          return true;
+        })());
       }
+      const results=await Promise.allSettled(jobs);
+      const changed=results.some(r=>r.status==='fulfilled'&&r.value===true);
       if(changed){
         spgsWriteLocal();
-        try{refreshAll()}catch(e){console.warn('Polling view refresh failed',e)}
+        spgsRefreshActiveViewOnly();
       }
-    }finally{spgsPollRunning=false}
+    }catch(e){console.warn('Delta poll error',e)}
+    finally{spgsPollRunning=false}
   }
   function spgsStartSafePolling(){
     if(window.__spgsPollTimer)return;
-    window.__spgsPollTimer=setInterval(()=>{spgsSafePoll().catch(console.warn)},12000);
+    // Seed delta cursors from bootstrap load so first poll only pulls NEW changes
+    spgsDeltaCursors.salesOrders=spgsMaxIso(state.salesOrders,'');
+    spgsDeltaCursors.productionRequests=spgsMaxIso(state.productionRequests,'');
+    spgsDeltaCursors.quoteRequests=spgsMaxIso(state.quoteRequests,'');
+    spgsDeltaCursors.purchaseOrders=spgsMaxIso(state.purchaseOrders,'');
+    spgsDeltaCursors.dealerFulfilments=spgsMaxIso(state.dealerFulfilments,'');
+    spgsDeltaCursors.entities=new Date().toISOString();
+    window.__spgsPollTimer=setInterval(()=>{spgsSafePoll().catch(console.warn)},20000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)spgsSafePoll().catch(console.warn)});
   }
 
@@ -1167,27 +1201,39 @@ async function spgsStartProductionRealtime(){
     const row={workspace:SPGS_WORKSPACE,payload:spgsCloudPayload(),revision:Date.now(),updated_at:new Date().toISOString()};
     await spgsFetch('/spgs_app_state?on_conflict=workspace',{method:'POST',headers:{'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(row)});
   }
+  let spgsRetryCount=0;
   async function spgsFlush(){
     if(!spgsReady)return;
     if(spgsSaving){spgsSaveAgain=true;return}
     spgsSaving=true;
+    let failedCount=0;
+    const steps=[
+      ['QuoteRequests',()=>spgsSyncQuoteRequests()],
+      ['SalesOrders',()=>spgsSyncSalesOrders()],
+      ['OrderFulfilments',()=>spgsSyncOrderFulfilments()],
+      ['Entities',()=>spgsSyncEntities()],
+      ['CloudState',()=>spgsWriteCloudState()],
+      ['Users',()=>spgsSyncUsers()],
+      ['Production',()=>spgsSyncProduction()],
+      ['PurchaseOrders',()=>spgsSyncPurchaseOrders()]
+    ];
     try{
-    // Quote Requests are synced first. During the live migration this guarantees
-    // the dedicated record is safely stored before the legacy shared payload is
-    // written without quoteRequests. If the new table is unavailable, this is a
-    // no-op and spgsCloudPayload() continues preserving the legacy field.
-    await spgsSyncQuoteRequests();
-    await spgsSyncSalesOrders();
-    await spgsSyncOrderFulfilments();
-    // Save per-record entities first. Only after this succeeds is the compact
-    // legacy app_state row written without those mutable collections.
-    await spgsSyncEntities();
-    await spgsWriteCloudState();
-    await spgsSyncUsers();
-    await spgsSyncProduction();
-    await spgsSyncPurchaseOrders();
-}
-    catch(e){console.error('SPGS cloud save failed',e);toast('Cloud save failed - local copy kept')}
+      // Run each table sync independently so one table error can NEVER block Sales Orders or other tables!
+      for(const [name,fn] of steps){
+        try{await fn();}
+        catch(err){
+          failedCount++;
+          console.error(`SPGS cloud save [${name}] failed:`,err);
+        }
+      }
+      if(failedCount>0){
+        spgsRetryCount=Math.min(spgsRetryCount+1,5);
+        toast(`Cloud sync retrying (${failedCount} pending) — local copy safe`);
+        spgsSchedule(Math.min(30000,5000*spgsRetryCount));
+      }else{
+        spgsRetryCount=0;
+      }
+    }
     finally{spgsSaving=false;if(spgsSaveAgain){spgsSaveAgain=false;spgsSchedule(80)}}
   }
   function spgsSchedule(ms=300){clearTimeout(spgsSaveTimer);spgsSaveTimer=setTimeout(spgsFlush,ms)}
@@ -1322,7 +1368,7 @@ try{
   const mergedSales=new Map();
   legacySales.forEach(x=>mergedSales.set(x.id,x));
   cloudSales.forEach(x=>mergedSales.set(x.id,x));
-  state.salesOrders=[...mergedSales.values()].sort((a,b)=>(Date.parse(b.updatedAt||b.createdAt||b._spgsUpdatedAt||0)||0)-(Date.parse(a.updatedAt||a.createdAt||a._spgsUpdatedAt||0)||0));
+  state.salesOrders=[...mergedSales.values()].sort((a,b)=>(Date.parse(b.createdAt||b.date||b._spgsUpdatedAt||0)||0)-(Date.parse(a.createdAt||a.date||a._spgsUpdatedAt||0)||0));
   await spgsSyncSalesOrders(false);
 }catch(e){
   spgsSalesOrderCloudReady=false;
@@ -1342,7 +1388,7 @@ try{
   const mergedFulfilments=new Map();
   legacyFulfilments.forEach(x=>mergedFulfilments.set(x.id,x));
   cloudFulfilments.forEach(x=>mergedFulfilments.set(x.id,x));
-  state.dealerFulfilments=[...mergedFulfilments.values()].sort((a,b)=>(Date.parse(b.updatedAt||b.createdAt||b._spgsUpdatedAt||0)||0)-(Date.parse(a.updatedAt||a.createdAt||a._spgsUpdatedAt||0)||0));
+  state.dealerFulfilments=[...mergedFulfilments.values()].sort((a,b)=>(Date.parse(b.createdAt||b.date||b._spgsUpdatedAt||0)||0)-(Date.parse(a.createdAt||a.date||a._spgsUpdatedAt||0)||0));
   await spgsSyncOrderFulfilments(false);
 }catch(e){
   spgsFulfilmentCloudReady=false;

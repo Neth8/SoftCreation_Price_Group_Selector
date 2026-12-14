@@ -48,10 +48,20 @@
     const sig=q+'|'+f;
     if(sig!==summarySigV1038){summarySigV1038=sig;summaryPageV1038=1}
 
+    const sortSel=$('prodSortFilterV2026');
+    if(!sortSel&&$('prodStatusFilter')?.parentElement){
+      $('prodStatusFilter').insertAdjacentHTML('afterend','<select id="prodSortFilterV2026" onchange="renderProductionBoard()"><option value="added_desc">Sort: Latest Added</option><option value="updated_desc">Sort: Latest Updated</option><option value="added_asc">Sort: Oldest First</option></select>');
+    }
+    const sortMode=$('prodSortFilterV2026')?.value||'added_desc';
+    const createdTs=r=>Date.parse(r?.createdAt||r?.date||r?._spgsUpdatedAt||0)||0;
     let all=(state.productionRequests||[])
       .filter(productionVisibleV8)
       .filter(r=>(!f||r.status===f)&&[r.orderNo,r.piSerial,r.customerName,r.size,r.material,r.layout,r.pcs].join(' ').toLowerCase().includes(q))
-      .sort((a,b)=>batchActivityV1038(b)-batchActivityV1038(a));
+      .sort((a,b)=>{
+        if(sortMode==='updated_desc')return batchActivityV1038(b)-batchActivityV1038(a);
+        if(sortMode==='added_asc')return createdTs(a)-createdTs(b);
+        return createdTs(b)-createdTs(a);
+      });
 
     const count=s=>all.filter(x=>x.status===s).length;
     if($('prodKpis'))$('prodKpis').innerHTML=[
@@ -110,7 +120,16 @@
       if(materialSelect.dataset.sig!==sig){materialSelect.innerHTML='<option value="">All materials</option>'+materials.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');materialSelect.dataset.sig=sig;if(materials.includes(selected))materialSelect.value=selected}
     }
     const q=String($('productionProductsSearch')?.value||'').trim().toLowerCase(),material=$('productionProductsMaterial')?.value||'';
-    const filtered=groups.filter(g=>(!material||g.material===material)&&(!q||[g.size,g.material,g.layout,g.pcs,g.unit,g.desc,...g.jobs.map(r=>r.customerName||''),...g.jobs.map(r=>r.piSerial||'')].join(' ').toLowerCase().includes(q))).filter(g=>(g.jobs||[]).some(r=>!window.pcIsArchivedProductionJobV1130?.(r)&&!['Dispatched','Received','GRN Closed'].includes(String(r.status||''))));
+    if(!$('productionProductsSortV2026')&&$('productionProductsMaterial')?.parentElement){
+      $('productionProductsMaterial').insertAdjacentHTML('afterend','<select id="productionProductsSortV2026" onchange="renderProductionProducts()"><option value="added_desc">Sort: Latest Added</option><option value="updated_desc">Sort: Latest Updated</option><option value="added_asc">Sort: Oldest First</option></select>');
+    }
+    const prodSortMode=$('productionProductsSortV2026')?.value||'added_desc';
+    const groupCreatedTs=g=>(g.jobs||[]).reduce((m,r)=>Math.max(m,Date.parse(r?.createdAt||r?.date||0)||0),0);
+    const filtered=groups.filter(g=>(!material||g.material===material)&&(!q||[g.size,g.material,g.layout,g.pcs,g.unit,g.desc,...g.jobs.map(r=>r.customerName||''),...g.jobs.map(r=>r.piSerial||'')].join(' ').toLowerCase().includes(q))).filter(g=>(g.jobs||[]).some(r=>!window.pcIsArchivedProductionJobV1130?.(r)&&!['Dispatched','Received','GRN Closed'].includes(String(r.status||'')))).sort((a,b)=>{
+      if(prodSortMode==='updated_desc')return (b.latestUpdatedAt||0)-(a.latestUpdatedAt||0);
+      if(prodSortMode==='added_asc')return groupCreatedTs(a)-groupCreatedTs(b);
+      return groupCreatedTs(b)-groupCreatedTs(a);
+    });
 
     const stageQty=(g,statuses,finished=false)=>(g.jobs||[]).filter(r=>statuses.includes(String(r.status||'Requested'))).reduce((n,r)=>n+(finished?productionProductQtyV103(r,true):Math.max(0,Number(r.requestQty||0))),0);
     const totals=groups.reduce((a,g)=>{
