@@ -1201,11 +1201,56 @@ async function spgsStartProductionRealtime(){
     const row={workspace:SPGS_WORKSPACE,payload:spgsCloudPayload(),revision:Date.now(),updated_at:new Date().toISOString()};
     await spgsFetch('/spgs_app_state?on_conflict=workspace',{method:'POST',headers:{'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(row)});
   }
+  const SPGS_PENDING_SYNC_KEY='spgs_pending_cloud_sync_v1';
   let spgsRetryCount=0;
+
+  function spgsSetSyncBanner(mode,text){
+    try{
+      let pill=document.getElementById('spgsOfflineSyncPill');
+      if(mode==='hide'){if(pill)pill.remove();return;}
+      if(!pill){
+        pill=document.createElement('div');
+        pill.id='spgsOfflineSyncPill';
+        pill.style.cssText='position:fixed;left:14px;bottom:14px;z-index:99998;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;font-size:12px;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.22);transition:all .2s ease;';
+        document.body.appendChild(pill);
+      }
+      if(mode==='pending'){
+        pill.style.background='#b45309';pill.style.color='#fff';
+        pill.innerHTML=`<span>⚠️ ${text||'Offline — changes saved locally, auto-syncing when online'}</span><button type="button" style="background:rgba(255,255,255,.22);color:#fff;border:none;border-radius:99px;padding:3px 9px;font-weight:800;cursor:pointer;font-size:11px" onclick="window.spgsForceFlushNow?.()">Sync Now</button>`;
+      }else if(mode==='syncing'){
+        pill.style.background='#0369a1';pill.style.color='#fff';
+        pill.innerHTML=`<span>🔄 ${text||'Syncing pending changes to cloud...'}</span>`;
+      }else if(mode==='ok'){
+        pill.style.background='#15803d';pill.style.color='#fff';
+        pill.innerHTML=`<span>✅ ${text||'All changes synced to cloud'}</span>`;
+        setTimeout(()=>{const p=document.getElementById('spgsOfflineSyncPill');if(p&&p.dataset.mode==='ok')p.remove();},3000);
+      }
+      pill.dataset.mode=mode;
+    }catch(_){}
+  }
+
+  function spgsMarkPending(isPending){
+    try{
+      if(isPending)localStorage.setItem(SPGS_PENDING_SYNC_KEY,'1');
+      else localStorage.removeItem(SPGS_PENDING_SYNC_KEY);
+    }catch(_){}
+  }
+  function spgsHasPending(){
+    try{return localStorage.getItem(SPGS_PENDING_SYNC_KEY)==='1';}catch(_){return false;}
+  }
+
   async function spgsFlush(){
     if(!spgsReady)return;
     if(spgsSaving){spgsSaveAgain=true;return}
+    if(typeof navigator!=='undefined'&&navigator.onLine===false){
+      spgsMarkPending(true);
+      spgsSetSyncBanner('pending','No internet — saved locally, will auto-sync when online');
+      spgsSchedule(10000);
+      return;
+    }
     spgsSaving=true;
+    const hadPending=spgsHasPending();
+    if(hadPending)spgsSetSyncBanner('syncing','Syncing pending changes to cloud...');
     let failedCount=0;
     const steps=[
       ['QuoteRequests',()=>spgsSyncQuoteRequests()],
@@ -1227,15 +1272,39 @@ async function spgsStartProductionRealtime(){
         }
       }
       if(failedCount>0){
-        spgsRetryCount=Math.min(spgsRetryCount+1,5);
-        toast(`Cloud sync retrying (${failedCount} pending) — local copy safe`);
-        spgsSchedule(Math.min(30000,5000*spgsRetryCount));
+        spgsMarkPending(true);
+        spgsRetryCount=Math.min(spgsRetryCount+1,6);
+        spgsSetSyncBanner('pending',`Pending cloud sync (${failedCount}) — retrying automatically...`);
+        spgsSchedule(Math.min(15000,4000*spgsRetryCount));
       }else{
         spgsRetryCount=0;
+        spgsMarkPending(false);
+        if(hadPending)spgsSetSyncBanner('ok','All pending changes synced to cloud');
+        else spgsSetSyncBanner('hide');
       }
     }
     finally{spgsSaving=false;if(spgsSaveAgain){spgsSaveAgain=false;spgsSchedule(80)}}
   }
+  window.spgsForceFlushNow=function(){
+    if(!spgsReady)return;
+    spgsRetryCount=0;
+    spgsFlush();
+  };
+  window.addEventListener('online',()=>{
+    if(spgsReady){
+      if(spgsHasPending()||spgsRetryCount>0){
+        spgsSetSyncBanner('syncing','Internet restored — syncing pending changes...');
+        spgsFlush().then(()=>spgsSafePoll().catch(()=>{}));
+      }else{
+        spgsSafePoll().catch(()=>{});
+      }
+    }
+  });
+  window.addEventListener('offline',()=>{
+    if(spgsHasPending()){
+      spgsSetSyncBanner('pending','Offline — saved locally, will auto-sync when internet returns');
+    }
+  });
   function spgsSchedule(ms=300){clearTimeout(spgsSaveTimer);spgsSaveTimer=setTimeout(spgsFlush,ms)}
 
   saveState=function(){
@@ -1247,6 +1316,7 @@ async function spgsStartProductionRealtime(){
     state.salesOrders=state.salesOrders||[];
     state.dealerFulfilments=state.dealerFulfilments||[];
     spgsWriteLocal();
+    spgsMarkPending(true);
     try{updateStats()}catch(e){}
     try{if($('productionproducts')?.classList.contains('active'))renderProductionProducts()}catch(e){}
     try{if($('purchaseorders')?.classList.contains('active'))renderPurchaseOrders()}catch(e){}
@@ -1408,6 +1478,7 @@ spgsProductionJson=
       // Never merge server records during a local pending save or an editing dialog.
       spgsStartSafePolling();
       spgsWriteLocal();
+      if(spgsHasPending())spgsSchedule(500);
 
       const session=(()=>{try{return JSON.parse(sessionStorage.getItem('sc_active_user_v75_clean')||'null')}catch(e){return null}})();
       if(session){
