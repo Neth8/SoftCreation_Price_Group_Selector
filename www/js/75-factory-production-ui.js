@@ -4,7 +4,11 @@
 
   const ui = {
     subtab: 'overview',
-    showLegacyProducts: false,
+    toolsExpanded: false,
+    grnExpanded: false,
+    storesPage: 1,
+    storesPageSize: 10,
+    storesSearch: '',
     search: '',
     statusFilter: 'open',
     sortBy: 'created_desc',
@@ -104,59 +108,27 @@
   function ensureShellMounted() {
     registerPermissions();
 
-    // Remove any separate Factory V2 nav button if present (now merged into Products + Stores/GRN)
+    // Remove any separate Factory V2 nav button if present
     const oldNav = document.querySelector('.navbtn[data-view="factoryv2"]');
     if (oldNav) oldNav.remove();
     const oldSec = document.getElementById('factoryv2');
     if (oldSec) oldSec.remove();
 
-    // 1. Mount into existing Products tab (#productionproducts)
+    // 1. Non-destructive compact toolbar inside existing Products tab (#productionproducts)
+    // NEVER hides or moves #productionProductsKpis, .listbar, or #productionProductsGrid!
     const prodSec = document.getElementById('productionproducts');
     if (prodSec && !document.getElementById('fv2ProductsMount')) {
-      const titleBar = prodSec.querySelector('.panel-title');
-      if (titleBar && !document.getElementById('fv2LegacyToggleBtn')) {
-        const actionsWrap = document.createElement('div');
-        actionsWrap.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
-        const syncBtn = document.createElement('button');
-        syncBtn.type = 'button';
-        syncBtn.className = 'btn sm';
-        syncBtn.style.cssText = 'background:#fff;color:#087f83';
-        syncBtn.textContent = '↻ Sync Factory';
-        syncBtn.onclick = () => window.SpgsFactoryV2UI.refresh(true);
-
-        const legBtn = document.createElement('button');
-        legBtn.id = 'fv2LegacyToggleBtn';
-        legBtn.type = 'button';
-        legBtn.className = 'btn sm';
-        legBtn.style.cssText = 'background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.45)';
-        legBtn.textContent = 'Old Jobs Archive';
-        legBtn.onclick = () => window.SpgsFactoryV2UI.toggleLegacyProducts();
-
-        actionsWrap.appendChild(syncBtn);
-        actionsWrap.appendChild(legBtn);
-        titleBar.appendChild(actionsWrap);
-      }
-
       const body = prodSec.querySelector('.panel-body');
       if (body) {
-        // Wrap existing legacy children inside a toggleable container
-        const legacyWrap = document.createElement('div');
-        legacyWrap.id = 'fv2LegacyProductsWrap';
-        legacyWrap.style.display = 'none';
-        while (body.firstChild) {
-          legacyWrap.appendChild(body.firstChild);
-        }
-
         const mount = document.createElement('div');
         mount.id = 'fv2ProductsMount';
         mount.className = 'fv2-shell';
-
-        body.appendChild(mount);
-        body.appendChild(legacyWrap);
+        mount.style.marginBottom = '14px';
+        body.insertBefore(mount, body.firstChild);
       }
     }
 
-    // 2. Mount Head Office Partial GRN into existing Stores / GRN tab (#stores)
+    // 2. Non-destructive compact Factory Partial GRN toggle inside existing Stores / GRN tab (#stores)
     const storesSec = document.getElementById('stores');
     if (storesSec && !document.getElementById('fv2StoresGrnMount')) {
       const body = storesSec.querySelector('.panel-body');
@@ -164,7 +136,7 @@
         const grnMount = document.createElement('div');
         grnMount.id = 'fv2StoresGrnMount';
         grnMount.className = 'fv2-shell';
-        grnMount.style.marginBottom = '18px';
+        grnMount.style.marginBottom = '12px';
         body.insertBefore(grnMount, body.firstChild);
       }
     }
@@ -245,32 +217,53 @@
 
   function renderProductsWorkspace() {
     const root = document.getElementById('fv2ProductsMount');
-    const legacyWrap = document.getElementById('fv2LegacyProductsWrap');
-    const legBtn = document.getElementById('fv2LegacyToggleBtn');
     if (!root) return;
-
-    if (legacyWrap) legacyWrap.style.display = ui.showLegacyProducts ? 'block' : 'none';
-    root.style.display = ui.showLegacyProducts ? 'none' : 'flex';
-    if (legBtn) {
-      legBtn.textContent = ui.showLegacyProducts ? '← Back to New Production' : 'Old Jobs Archive';
-    }
-    if (ui.showLegacyProducts) return;
 
     const f = F();
     const s = f.state;
     const tabs = availableSubtabs();
     if (!tabs.length) {
-      root.innerHTML = '<div class="fv2-empty">No Factory Production permissions assigned to your account.</div>';
+      root.innerHTML = '';
       return;
     }
     if (!tabs.some((t) => t.id === ui.subtab)) ui.subtab = tabs[0].id;
 
-    const activeJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
-    const partialJobs = s.jobs.filter((j) => j.job_status === 'partially_dispatched');
-    const readyRolls = s.packages.filter((p) => p.status === 'ready').reduce((a, p) => a + Number(p.rolls_qty || 0), 0);
-    const pendingGrnCount = s.dispatches.filter((d) => d.grn_status === 'pending').length;
-    const availSemiJbr = s.semiJbrs.filter((x) => x.status === 'available').length;
+    // Compact non-destructive quick-tools bar right above the original Products cards
+    const stripHtml = `
+      <div class="fv2-card" style="padding:10px 12px;gap:10px">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <b style="font-size:13px;color:#087f83">Factory Stage Tools (Flatbed • Semi-JBR • Slitter • Packing • Partial Dispatch)</b>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.refresh(true)">↻ Sync</button>
+            <button type="button" class="btn ${ui.toolsExpanded ? 'ghost' : 'primary'} sm" onclick="SpgsFactoryV2UI.toggleTools()">
+              ${ui.toolsExpanded ? '▲ Hide Stage Panel' : '▼ Open Stage Panel'}
+            </button>
+          </div>
+        </div>
+        <div class="fv2-subtabs" style="padding:2px 0">
+          ${tabs
+            .map(
+              (t) => `<button type="button" class="fv2-subtab ${ui.toolsExpanded && ui.subtab === t.id ? 'active' : ''}" onclick="SpgsFactoryV2UI.openSubtab('${t.id}')">
+                <span>${escH(t.label)}</span>
+                <span class="fv2-subtab-badge">${t.count}</span>
+              </button>`
+            )
+            .join('')}
+        </div>
+        ${ui.toolsExpanded ? renderExpandedStageBody() : ''}
+      </div>`;
 
+    root.innerHTML = stripHtml;
+
+    if (ui.toolsExpanded && ui.subtab === 'dispatch') {
+      setTimeout(initSignaturePad, 30);
+    }
+  }
+
+  function renderExpandedStageBody() {
+    const f = F();
     let bodyHtml = '';
     if (ui.subtab === 'overview') bodyHtml = renderOverview();
     else if (ui.subtab === 'flatbed') bodyHtml = renderFlatbed();
@@ -279,33 +272,11 @@
     else if (ui.subtab === 'packing') bodyHtml = renderPacking();
     else if (ui.subtab === 'dispatch') bodyHtml = renderDispatch();
 
-    root.innerHTML = `
-      ${!f.canSeeCustomerDemand() ? '<div class="fv2-privacy-banner">🔒 Factory Floor View: Customer names, prices, and payment details are hidden. Work directly by Job ID, SKU Spec, and Target Qty.</div>' : ''}
-      <div class="fv2-kpis">
-        <div class="fv2-kpi"><small>Active Jobs</small><strong>${activeJobs.length}</strong><span>Open parent jobs</span></div>
-        <div class="fv2-kpi"><small>Partially Dispatched</small><strong>${partialJobs.length}</strong><span>Still open for balance</span></div>
-        <div class="fv2-kpi"><small>Ready to Dispatch</small><strong>${fmtN(readyRolls)}</strong><span>Packed rolls in Boxes/Crates</span></div>
-        <div class="fv2-kpi"><small>Available Semi-JBRs</small><strong>${availSemiJbr}</strong><span>Reusable die-cut rolls</span></div>
-        <div class="fv2-kpi"><small>Pending GRNs</small><strong>${pendingGrnCount}</strong><span>In Stores / GRN tab</span></div>
-      </div>
-
-      <div class="fv2-subtabs">
-        ${tabs
-          .map(
-            (t) => `<button type="button" class="fv2-subtab ${ui.subtab === t.id ? 'active' : ''}" onclick="SpgsFactoryV2UI.setSubtab('${t.id}')">
-              <span>${escH(t.label)}</span>
-              <span class="fv2-subtab-badge">${t.count}</span>
-            </button>`
-          )
-          .join('')}
-      </div>
-
-      <div>${bodyHtml}</div>
-    `;
-
-    if (ui.subtab === 'dispatch') {
-      setTimeout(initSignaturePad, 30);
-    }
+    return `
+      <div style="border-top:1px solid rgba(15,23,42,0.1);padding-top:12px">
+        ${!f.canSeeCustomerDemand() ? '<div class="fv2-privacy-banner" style="margin-bottom:10px">🔒 Factory Floor View: Customer names, prices, and payment details are hidden.</div>' : ''}
+        ${bodyHtml}
+      </div>`;
   }
 
   function renderStoresGrnPanel() {
@@ -315,12 +286,98 @@
       grnRoot.innerHTML = '';
       return;
     }
+    const pendingCount = F().state.dispatches.filter((d) => d.grn_status === 'pending').length;
     grnRoot.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:4px">
-        <b style="font-size:15px;color:#087f83">Factory Partial Dispatches — Head Office GRN</b>
-        <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.refresh(true)">↻ Sync Factory GRNs</button>
+      <div class="fv2-card" style="padding:10px 12px;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <b style="font-size:13px;color:#087f83">Factory Partial Dispatches — Head Office GRN</b>
+            <span class="fv2-pill ${pendingCount > 0 ? 'amber' : 'green'}">${pendingCount} Pending</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.refresh(true)">↻ Sync</button>
+            <button type="button" class="btn ${ui.grnExpanded ? 'ghost' : 'primary'} sm" onclick="SpgsFactoryV2UI.toggleGrnPanel()">
+              ${ui.grnExpanded ? '▲ Hide Partial GRN' : '▼ Open Partial GRN'}
+            </button>
+          </div>
+        </div>
+        ${ui.grnExpanded ? `<div style="border-top:1px solid rgba(15,23,42,0.1);padding-top:10px">${renderGrn()}</div>` : ''}
       </div>
-      ${renderGrn()}
+    `;
+  }
+
+  /* -------------------------------------------------------------------------
+   * Pagination for Stores / GRN Queue (#storesQueue)
+   * ------------------------------------------------------------------------- */
+  function applyStoresQueuePagination() {
+    const qEl = document.getElementById('storesQueue');
+    if (!qEl) return;
+    const table = qEl.querySelector('table');
+    const tbody = table?.querySelector('tbody');
+    if (!tbody) return;
+
+    const allRows = Array.from(tbody.querySelectorAll('tr'));
+    if (!allRows.length) return;
+
+    const term = String(ui.storesSearch || '').trim().toLowerCase();
+    const matched = term
+      ? allRows.filter((tr) => tr.textContent.toLowerCase().includes(term))
+      : allRows;
+
+    const pageSize = Math.max(5, Number(ui.storesPageSize || 10));
+    const totalPages = Math.max(1, Math.ceil(matched.length / pageSize));
+    if (ui.storesPage > totalPages) ui.storesPage = totalPages;
+    if (ui.storesPage < 1) ui.storesPage = 1;
+
+    const startIdx = (ui.storesPage - 1) * pageSize;
+    const endIdx = startIdx + pageSize;
+    const visibleSet = new Set(matched.slice(startIdx, endIdx));
+
+    allRows.forEach((tr) => {
+      tr.style.display = visibleSet.has(tr) ? '' : 'none';
+    });
+
+    // Inject or update top search bar & bottom pagination bar
+    let topBar = document.getElementById('fv2StoresSearchBar');
+    if (!topBar) {
+      topBar = document.createElement('div');
+      topBar.id = 'fv2StoresSearchBar';
+      topBar.className = 'fv2-toolbar';
+      topBar.style.marginBottom = '10px';
+      qEl.insertBefore(topBar, table);
+    }
+    topBar.innerHTML = `
+      <div class="fv2-toolbar-left">
+        <input id="fv2StoresSearchInput" class="fv2-input" style="min-width:220px" placeholder="Search dispatch no, order, customer, GRN..." value="${escH(ui.storesSearch)}" oninput="SpgsFactoryV2UI.setStoresSearch(this.value)" />
+        <select class="fv2-select" onchange="SpgsFactoryV2UI.setStoresPageSize(this.value)">
+          <option value="10" ${pageSize === 10 ? 'selected' : ''}>10 / page</option>
+          <option value="25" ${pageSize === 25 ? 'selected' : ''}>25 / page</option>
+          <option value="50" ${pageSize === 50 ? 'selected' : ''}>50 / page</option>
+        </select>
+      </div>
+      <div class="fv2-toolbar-right">
+        <span class="fv2-spec-sub">Showing <b>${matched.length ? startIdx + 1 : 0}–${Math.min(endIdx, matched.length)}</b> of <b>${matched.length}</b> dispatch(es)</span>
+      </div>`;
+
+    // Restore focus if user is actively typing in search
+    const activeInput = document.getElementById('fv2StoresSearchInput');
+    if (activeInput && ui._keepStoresSearchFocus) {
+      activeInput.focus();
+      activeInput.setSelectionRange(activeInput.value.length, activeInput.value.length);
+      ui._keepStoresSearchFocus = false;
+    }
+
+    let pager = document.getElementById('fv2StoresPager');
+    if (!pager) {
+      pager = document.createElement('div');
+      pager.id = 'fv2StoresPager';
+      pager.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;flex-wrap:wrap';
+      qEl.appendChild(pager);
+    }
+    pager.innerHTML = `
+      <button type="button" class="btn ghost sm" ${ui.storesPage <= 1 ? 'disabled' : ''} onclick="SpgsFactoryV2UI.setStoresPage(${ui.storesPage - 1})">← Previous</button>
+      <span class="fv2-spec-sub">Page <b>${ui.storesPage}</b> / <b>${totalPages}</b></span>
+      <button type="button" class="btn ghost sm" ${ui.storesPage >= totalPages ? 'disabled' : ''} onclick="SpgsFactoryV2UI.setStoresPage(${ui.storesPage + 1})">Next →</button>
     `;
   }
 
@@ -1532,11 +1589,23 @@
       const res = baseShow?.apply(this, arguments);
       if (id === 'productionproducts' || id === 'stores') {
         ensureShellMounted();
+        if (id === 'stores') applyStoresQueuePagination();
         F().syncAll(!F().state.loaded).then(() => render()).catch((e) => notify(e.message || String(e)));
       }
       return res;
     };
     try { showView = window.showView; } catch (_) {}
+
+    // Wrap renderStoresQueueV8 so pagination automatically re-applies on every Stores/GRN refresh
+    const baseStoresRender = window.renderStoresQueueV8;
+    if (typeof baseStoresRender === 'function') {
+      window.renderStoresQueueV8 = function () {
+        const res = baseStoresRender.apply(this, arguments);
+        try { applyStoresQueuePagination(); } catch (_) {}
+        return res;
+      };
+      try { renderStoresQueueV8 = window.renderStoresQueueV8; } catch (_) {}
+    }
 
     window.addEventListener('spgs-factory-v2-updated', () => {
       const prodActive = document.getElementById('productionproducts')?.classList.contains('active');
@@ -1555,12 +1624,33 @@
 
   window.SpgsFactoryV2UI = {
     render,
-    toggleLegacyProducts: () => {
-      ui.showLegacyProducts = !ui.showLegacyProducts;
+    toggleTools: () => {
+      ui.toolsExpanded = !ui.toolsExpanded;
       renderProductsWorkspace();
-      if (ui.showLegacyProducts && typeof window.renderProductionProducts === 'function') {
-        try { window.renderProductionProducts(); } catch (_) {}
-      }
+    },
+    openSubtab: (t) => {
+      ui.subtab = t;
+      ui.toolsExpanded = true;
+      renderProductsWorkspace();
+    },
+    toggleGrnPanel: () => {
+      ui.grnExpanded = !ui.grnExpanded;
+      renderStoresGrnPanel();
+    },
+    setStoresPage: (p) => {
+      ui.storesPage = Math.max(1, Number(p || 1));
+      applyStoresQueuePagination();
+    },
+    setStoresPageSize: (sz) => {
+      ui.storesPageSize = Math.max(5, Number(sz || 10));
+      ui.storesPage = 1;
+      applyStoresQueuePagination();
+    },
+    setStoresSearch: (v) => {
+      ui.storesSearch = String(v || '');
+      ui.storesPage = 1;
+      ui._keepStoresSearchFocus = true;
+      applyStoresQueuePagination();
     },
     refresh: (full = false) => F().syncAll(full).then(() => { render(); notify('Factory Production synced'); }).catch((e) => notify(e.message)),
     setSubtab: (t) => { ui.subtab = t; render(); },
