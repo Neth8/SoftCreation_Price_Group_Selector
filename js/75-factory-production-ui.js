@@ -1,0 +1,1541 @@
+/* SoftCreation Label Production System V2 — Interactive Role-Filtered UI */
+(function () {
+  'use strict';
+
+  const ui = {
+    subtab: 'overview',
+    search: '',
+    statusFilter: 'open',
+    sortBy: 'created_desc',
+    jbrStatusFilter: 'all',
+    selectedSlitterJobId: '',
+    selectedPackingJobId: '',
+    selectedDispatchJobId: '',
+    sigPad: null,
+  };
+
+  function F() {
+    return window.SpgsFactoryV2;
+  }
+
+  function escH(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtN(v) {
+    const n = Number(v || 0);
+    return Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '0';
+  }
+
+  function fmtDur(sec) {
+    const s = Math.max(0, Math.floor(Number(sec || 0)));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${r}s` : `${r}s`;
+  }
+
+  function notify(msg) {
+    if (typeof window.toast === 'function') window.toast(msg);
+    else alert(msg);
+  }
+
+  function stageClass(st) {
+    if (st === 'completed' || st === 'dispatched' || st === 'grn_completed') return 'st-done';
+    if (st === 'in_progress' || st === 'partially_dispatched' || st === 'partial_grn') return 'st-active';
+    if (st === 'not_required') return 'st-na';
+    return '';
+  }
+
+  function stageLabel(st) {
+    const map = {
+      pending: 'Pending',
+      in_progress: 'Running',
+      completed: 'Done',
+      not_required: 'Reused SF',
+      partially_dispatched: 'Partial',
+      dispatched: 'Sent',
+      partial_grn: 'Partial',
+      grn_completed: 'Closed',
+    };
+    return map[st] || st || 'Pending';
+  }
+
+  function jobStatusPill(st) {
+    if (st === 'total_job_done') return '<span class="fv2-pill green">Total Job Done</span>';
+    if (st === 'partially_dispatched') return '<span class="fv2-pill amber">Partially Dispatched</span>';
+    if (st === 'cancelled') return '<span class="fv2-pill red">Cancelled</span>';
+    return '<span class="fv2-pill teal">Active</span>';
+  }
+
+  function jbrStatusPill(st) {
+    if (st === 'available') return '<span class="fv2-pill green">Available</span>';
+    if (st === 'reserved') return '<span class="fv2-pill blue">Reserved</span>';
+    if (st === 'in_use') return '<span class="fv2-pill amber">In Use</span>';
+    if (st === 'in_flatbed') return '<span class="fv2-pill purple">In Flatbed</span>';
+    if (st === 'consumed') return '<span class="fv2-pill">Consumed</span>';
+    return `<span class="fv2-pill red">${escH(st)}</span>`;
+  }
+
+  /* -------------------------------------------------------------------------
+   * Permissions, Navigation & View Mount
+   * ------------------------------------------------------------------------- */
+  function registerPermissions() {
+    if (typeof window.USER_FEATURES === 'undefined') return;
+    [
+      ['factory_v2_overview', 'Factory V2 — Job Overview & Close'],
+      ['factory_v2_flatbed', 'Factory V2 — Flatbed & Semi-JBR'],
+      ['factory_v2_slitter', 'Factory V2 — Slitter Queue'],
+      ['factory_v2_packing', 'Factory V2 — Packing & Packages'],
+      ['factory_v2_dispatch', 'Factory V2 — Partial Dispatch'],
+      ['factory_v2_grn', 'Factory V2 — Head Office GRN'],
+    ].forEach((pair) => {
+      if (!window.USER_FEATURES.some((x) => x[0] === pair[0])) {
+        window.USER_FEATURES.push(pair);
+      }
+    });
+  }
+
+  function ensureShellMounted() {
+    if (document.getElementById('factoryv2')) return;
+    registerPermissions();
+
+    const nav = document.querySelector('.nav');
+    if (nav && !nav.querySelector('.navbtn[data-view="factoryv2"]')) {
+      const btn = document.createElement('button');
+      btn.className = 'navbtn';
+      btn.dataset.view = 'factoryv2';
+      btn.textContent = 'Factory V2';
+      btn.onclick = () => window.showView('factoryv2');
+      btn.style.display = F()?.canAccessFactoryV2() ? 'inline-block' : 'none';
+      const before =
+        nav.querySelector('.navbtn[data-view="productioncontrol"]') ||
+        nav.querySelector('.navbtn[data-view="production"]') ||
+        null;
+      nav.insertBefore(btn, before);
+    }
+
+    const app = document.querySelector('.app');
+    if (app) {
+      const sec = document.createElement('section');
+      sec.id = 'factoryv2';
+      sec.className = 'view';
+      sec.innerHTML = `
+        <div class="panel">
+          <div class="panel-title">
+            <span>SoftCreation Factory Production System V2</span>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button class="btn sm" style="background:#fff;color:#087f83" onclick="SpgsFactoryV2UI.refresh(true)">↻ Sync</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="fv2Root" class="fv2-shell"></div>
+          </div>
+        </div>`;
+      app.appendChild(sec);
+    }
+
+    // Inject modals
+    if (!document.getElementById('fv2NewJobModal')) {
+      const modalHost = document.createElement('div');
+      modalHost.innerHTML = `
+        <!-- New Factory Job Modal -->
+        <div id="fv2NewJobModal" class="modal">
+          <div class="modal-card" style="max-width:740px">
+            <div class="modal-head">
+              <b>Create Parent Factory Job</b>
+              <button class="closex" onclick="closeModal('fv2NewJobModal')">×</button>
+            </div>
+            <div class="modal-body" id="fv2NewJobBody"></div>
+          </div>
+        </div>
+
+        <!-- Total Job Done Modal -->
+        <div id="fv2CloseJobModal" class="modal">
+          <div class="modal-card" style="max-width:560px">
+            <div class="modal-head">
+              <b>Confirm Total Job Done</b>
+              <button class="closex" onclick="closeModal('fv2CloseJobModal')">×</button>
+            </div>
+            <div class="modal-body" id="fv2CloseJobBody"></div>
+          </div>
+        </div>
+
+        <!-- Generic Action Modal (Flatbed Finish / Slitter Finish / GRN / Reserve) -->
+        <div id="fv2ActionModal" class="modal">
+          <div class="modal-card" style="max-width:600px">
+            <div class="modal-head">
+              <b id="fv2ActionModalTitle">Factory Action</b>
+              <button class="closex" onclick="closeModal('fv2ActionModal')">×</button>
+            </div>
+            <div class="modal-body" id="fv2ActionModalBody"></div>
+          </div>
+        </div>`;
+      document.body.appendChild(modalHost);
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+   * Sub-tab Access List
+   * ------------------------------------------------------------------------- */
+  function availableSubtabs() {
+    const f = F();
+    const s = f.state;
+    const activeJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    const flatbedNeed = activeJobs.filter((j) => j.flatbed_status === 'pending' || j.flatbed_status === 'in_progress');
+    const availJbrs = s.semiJbrs.filter((x) => x.status === 'available' || x.status === 'reserved');
+    const slitterNeed = activeJobs.filter((j) => j.slitter_status !== 'completed');
+    const packingNeed = activeJobs.filter((j) => s.slitterRuns.some((r) => r.job_id === j.id && r.status === 'completed'));
+    const readyDispatchJobs = activeJobs.filter((j) => s.packages.some((p) => p.job_id === j.id && p.status === 'ready'));
+    const pendingGrns = s.dispatches.filter((d) => d.grn_status === 'pending');
+
+    const tabs = [];
+    if (f.hasFactoryPerm('factory_v2_overview')) tabs.push({ id: 'overview', label: 'Jobs Overview', count: activeJobs.length });
+    if (f.hasFactoryPerm('factory_v2_flatbed')) tabs.push({ id: 'flatbed', label: 'Flatbed (3-Input)', count: flatbedNeed.length });
+    if (f.hasFactoryPerm('factory_v2_flatbed') || f.hasFactoryPerm('factory_v2_slitter')) tabs.push({ id: 'semijbr', label: 'Semi-JBR Stock', count: availJbrs.length });
+    if (f.hasFactoryPerm('factory_v2_slitter')) tabs.push({ id: 'slitter', label: 'Slitter Queue', count: slitterNeed.length });
+    if (f.hasFactoryPerm('factory_v2_packing')) tabs.push({ id: 'packing', label: 'Packing & Packages', count: packingNeed.length });
+    if (f.hasFactoryPerm('factory_v2_dispatch')) tabs.push({ id: 'dispatch', label: 'Partial Dispatch', count: readyDispatchJobs.length });
+    if (f.hasFactoryPerm('factory_v2_grn')) tabs.push({ id: 'grn', label: 'Head Office GRN', count: pendingGrns.length });
+    return tabs;
+  }
+
+  /* -------------------------------------------------------------------------
+   * Main Renderer
+   * ------------------------------------------------------------------------- */
+  function render() {
+    const root = document.getElementById('fv2Root');
+    if (!root || !F()) return;
+    const f = F();
+    const s = f.state;
+    const tabs = availableSubtabs();
+    if (!tabs.length) {
+      root.innerHTML = '<div class="fv2-empty">No Factory V2 permissions assigned to your account.</div>';
+      return;
+    }
+    if (!tabs.some((t) => t.id === ui.subtab)) ui.subtab = tabs[0].id;
+
+    const activeJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    const partialJobs = s.jobs.filter((j) => j.job_status === 'partially_dispatched');
+    const readyRolls = s.packages.filter((p) => p.status === 'ready').reduce((a, p) => a + Number(p.rolls_qty || 0), 0);
+    const pendingGrnCount = s.dispatches.filter((d) => d.grn_status === 'pending').length;
+    const availSemiJbr = s.semiJbrs.filter((x) => x.status === 'available').length;
+
+    let bodyHtml = '';
+    if (ui.subtab === 'overview') bodyHtml = renderOverview();
+    else if (ui.subtab === 'flatbed') bodyHtml = renderFlatbed();
+    else if (ui.subtab === 'semijbr') bodyHtml = renderSemiJbrStock();
+    else if (ui.subtab === 'slitter') bodyHtml = renderSlitter();
+    else if (ui.subtab === 'packing') bodyHtml = renderPacking();
+    else if (ui.subtab === 'dispatch') bodyHtml = renderDispatch();
+    else if (ui.subtab === 'grn') bodyHtml = renderGrn();
+
+    root.innerHTML = `
+      ${!f.canSeeCustomerDemand() ? '<div class="fv2-privacy-banner">🔒 Factory Floor View: Customer names, prices, and payment details are hidden. Work directly by Job ID, SKU Spec, and Target Qty.</div>' : ''}
+      <div class="fv2-kpis">
+        <div class="fv2-kpi"><small>Active Jobs</small><strong>${activeJobs.length}</strong><span>Open parent jobs</span></div>
+        <div class="fv2-kpi"><small>Partially Dispatched</small><strong>${partialJobs.length}</strong><span>Still open for balance</span></div>
+        <div class="fv2-kpi"><small>Ready to Dispatch</small><strong>${fmtN(readyRolls)}</strong><span>Packed rolls in Boxes/Crates</span></div>
+        <div class="fv2-kpi"><small>Available Semi-JBRs</small><strong>${availSemiJbr}</strong><span>Reusable die-cut rolls</span></div>
+        <div class="fv2-kpi"><small>Pending GRNs</small><strong>${pendingGrnCount}</strong><span>Awaiting Head Office receipt</span></div>
+      </div>
+
+      <div class="fv2-subtabs">
+        ${tabs
+          .map(
+            (t) => `<button type="button" class="fv2-subtab ${ui.subtab === t.id ? 'active' : ''}" onclick="SpgsFactoryV2UI.setSubtab('${t.id}')">
+              <span>${escH(t.label)}</span>
+              <span class="fv2-subtab-badge">${t.count}</span>
+            </button>`
+          )
+          .join('')}
+      </div>
+
+      <div>${bodyHtml}</div>
+    `;
+
+    if (ui.subtab === 'dispatch') {
+      setTimeout(initSignaturePad, 30);
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+   * SUB-TAB 1: JOBS OVERVIEW
+   * ------------------------------------------------------------------------- */
+  function renderOverview() {
+    const f = F();
+    const s = f.state;
+    const q = ui.search.trim().toLowerCase();
+    let jobs = s.jobs.slice();
+
+    if (ui.statusFilter === 'open') {
+      jobs = jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    } else if (ui.statusFilter !== 'all') {
+      jobs = jobs.filter((j) => j.job_status === ui.statusFilter);
+    }
+
+    if (q) {
+      jobs = jobs.filter((j) =>
+        `${j.job_no} ${j.size_label} ${j.material} ${j.layout} ${j.description} ${j.source_pc_request_no || ''}`
+          .toLowerCase()
+          .includes(q)
+      );
+    }
+
+    jobs.sort((a, b) => {
+      if (ui.sortBy === 'updated_desc') return Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0);
+      if (ui.sortBy === 'created_asc') return Date.parse(a.created_at || 0) - Date.parse(b.created_at || 0);
+      return Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0);
+    });
+
+    const toolbar = `
+      <div class="fv2-toolbar" style="margin-bottom:12px">
+        <div class="fv2-toolbar-left">
+          <input class="fv2-input" style="min-width:220px" placeholder="Search Job ID, size, material..." value="${escH(ui.search)}" oninput="SpgsFactoryV2UI.setSearch(this.value)" />
+          <select class="fv2-select" onchange="SpgsFactoryV2UI.setStatusFilter(this.value)">
+            <option value="open" ${ui.statusFilter === 'open' ? 'selected' : ''}>Open Jobs (Active + Partial)</option>
+            <option value="active" ${ui.statusFilter === 'active' ? 'selected' : ''}>Active Only</option>
+            <option value="partially_dispatched" ${ui.statusFilter === 'partially_dispatched' ? 'selected' : ''}>Partially Dispatched</option>
+            <option value="total_job_done" ${ui.statusFilter === 'total_job_done' ? 'selected' : ''}>Total Job Done</option>
+            <option value="all" ${ui.statusFilter === 'all' ? 'selected' : ''}>All Jobs</option>
+          </select>
+          <select class="fv2-select" onchange="SpgsFactoryV2UI.setSort(this.value)">
+            <option value="created_desc" ${ui.sortBy === 'created_desc' ? 'selected' : ''}>Sort: Latest Added</option>
+            <option value="updated_desc" ${ui.sortBy === 'updated_desc' ? 'selected' : ''}>Sort: Latest Updated</option>
+            <option value="created_asc" ${ui.sortBy === 'created_asc' ? 'selected' : ''}>Sort: Oldest First</option>
+          </select>
+        </div>
+        <div class="fv2-toolbar-right">
+          <button type="button" class="btn primary sm" onclick="SpgsFactoryV2UI.openNewJobModal()">+ New Factory Job</button>
+        </div>
+      </div>`;
+
+    if (!jobs.length) {
+      return `${toolbar}<div class="fv2-empty">No Factory V2 jobs match your filter. Click <b>+ New Factory Job</b> or release an approved Production Control request.</div>`;
+    }
+
+    const cards = jobs
+      .map((j) => {
+        const balanceToDispatch = Math.max(0, Number(j.target_qty || 0) - Number(j.dispatched_rolls || 0));
+        const readyToDispatch = s.packages
+          .filter((p) => p.job_id === j.id && p.status === 'ready')
+          .reduce((a, p) => a + Number(p.rolls_qty || 0), 0);
+        const showCustomers = f.canSeeCustomerDemand() && Array.isArray(j.customer_demand_json) && j.customer_demand_json.length > 0;
+        const modePill =
+          j.production_mode === 'mode_b_extra_stock'
+            ? `<span class="fv2-pill purple">Mode B (+${j.extra_jbr_count || 1} Extra JBR)</span>`
+            : '<span class="fv2-pill">Mode A (Exact)</span>';
+        const prioPill =
+          j.priority === 'critical'
+            ? '<span class="fv2-pill red">CRITICAL</span>'
+            : j.priority === 'urgent'
+              ? '<span class="fv2-pill amber">URGENT</span>'
+              : '';
+
+        return `
+          <div class="fv2-card">
+            <div class="fv2-card-head">
+              <div>
+                <div class="fv2-job-no">${escH(j.job_no)}</div>
+                <div class="fv2-spec-title">${escH(j.size_label)} • ${escH(j.material)}</div>
+                <div class="fv2-spec-sub">${escH(j.description)} • ${escH(j.layout)} • ${fmtN(j.pcs_per_roll)} pcs/roll • ${j.core_size_inch || 1}" core • ${fmtN(j.roll_length_m)} m/roll</div>
+              </div>
+              <div style="text-align:right">${jobStatusPill(j.job_status)}</div>
+            </div>
+
+            <div class="fv2-pill-row">
+              ${modePill}
+              ${prioPill}
+              ${j.required_date ? `<span class="fv2-pill">Need: ${escH(j.required_date)}</span>` : ''}
+              ${j.source_pc_request_no ? `<span class="fv2-pill blue">PC: ${escH(j.source_pc_request_no)}</span>` : ''}
+            </div>
+
+            <div class="fv2-stage-strip">
+              <div class="fv2-stage-box ${stageClass(j.flatbed_status)}"><small>Flatbed</small><b>${stageLabel(j.flatbed_status)}</b></div>
+              <div class="fv2-stage-box ${stageClass(j.slitter_status)}"><small>Slitter</small><b>${stageLabel(j.slitter_status)}</b></div>
+              <div class="fv2-stage-box ${stageClass(j.packing_status)}"><small>Packing</small><b>${stageLabel(j.packing_status)}</b></div>
+              <div class="fv2-stage-box ${stageClass(j.dispatch_status)}"><small>Dispatch</small><b>${stageLabel(j.dispatch_status)}</b></div>
+              <div class="fv2-stage-box ${stageClass(j.grn_status)}"><small>GRN</small><b>${stageLabel(j.grn_status)}</b></div>
+            </div>
+
+            <div class="fv2-counters">
+              <div class="fv2-counter"><small>Target</small><b>${fmtN(j.target_qty)}</b></div>
+              <div class="fv2-counter"><small>Est. Slit</small><b>${fmtN(j.estimated_rolls)}</b></div>
+              <div class="fv2-counter"><small>Actual Good</small><b>${fmtN(j.confirmed_good_rolls)}</b></div>
+              <div class="fv2-counter"><small>Ready Pkg</small><b>${fmtN(readyToDispatch)}</b></div>
+              <div class="fv2-counter"><small>Dispatched</small><b>${fmtN(j.dispatched_rolls)}</b></div>
+              <div class="fv2-counter"><small>Balance</small><b>${fmtN(balanceToDispatch)}</b></div>
+              <div class="fv2-counter"><small>GRN Recv</small><b>${fmtN(j.grn_received_rolls)}</b></div>
+              <div class="fv2-counter"><small>Surplus</small><b>${fmtN(j.surplus_rolls)}</b></div>
+            </div>
+
+            ${j.factory_instructions ? `<div class="fv2-spec-sub"><b>Factory Note:</b> ${escH(j.factory_instructions)}</div>` : ''}
+            ${
+              showCustomers
+                ? `<div class="fv2-spec-sub" style="padding:7px 9px;border-radius:9px;background:rgba(8,127,131,0.08)"><b>PC Customer Breakdown (Hidden from Factory):</b> ${j.customer_demand_json
+                    .map((c) => `${escH(c.customer || c.name || 'Stock')} (${fmtN(c.qty)})`)
+                    .join(' + ')}</div>`
+                : ''
+            }
+
+            <div class="fv2-actions">
+              ${j.job_status !== 'total_job_done' ? `<button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.jumpTo('flatbed','${j.id}')">Flatbed</button>` : ''}
+              ${j.job_status !== 'total_job_done' ? `<button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.jumpTo('slitter','${j.id}')">Slitter</button>` : ''}
+              ${j.job_status !== 'total_job_done' ? `<button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.jumpTo('packing','${j.id}')">Packing</button>` : ''}
+              ${readyToDispatch > 0 && j.job_status !== 'total_job_done' ? `<button type="button" class="btn primary sm" onclick="SpgsFactoryV2UI.jumpTo('dispatch','${j.id}')">Dispatch (${fmtN(readyToDispatch)})</button>` : ''}
+              <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.printRollLabelPrompt('${j.id}')">Roll Label</button>
+              ${j.job_status !== 'total_job_done' ? `<button type="button" class="btn green sm" onclick="SpgsFactoryV2UI.openCloseJobModal('${j.id}')">✓ Total Job Done</button>` : `<span class="fv2-spec-sub">Closed by ${escH(j.closed_by || 'Supervisor')}</span>`}
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    return `${toolbar}<div class="fv2-grid">${cards}</div>`;
+  }
+
+  /* -------------------------------------------------------------------------
+   * SUB-TAB 2: FLATBED (3-INPUT SIMPLE OPERATOR VIEW)
+   * ------------------------------------------------------------------------- */
+  function renderFlatbed() {
+    const s = F().state;
+    const openJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    const inFlatbed = s.semiJbrs.filter((x) => x.status === 'in_flatbed');
+
+    const activeSection = inFlatbed.length
+      ? `<div class="fv2-card" style="margin-bottom:14px;border-color:#a855f7">
+          <div class="fv2-card-head"><b>Running on Flatbed (${inFlatbed.length})</b><span class="fv2-pill purple">Enter Punching Count to Finish</span></div>
+          <div class="fv2-table-wrap"><table class="fv2-table">
+            <thead><tr><th>SF Code</th><th>Job No</th><th>Spec</th><th>Die-Cut (mm/punch)</th><th>Actual Width (mm)</th><th>Started</th><th>Action</th></tr></thead>
+            <tbody>
+              ${inFlatbed
+                .map(
+                  (sf) => `<tr>
+                    <td><b>${escH(sf.sf_code)}</b></td>
+                    <td>${escH(sf.source_job_no)}</td>
+                    <td>${escH(sf.size_label)} • ${escH(sf.material)}</td>
+                    <td>${fmtN(sf.die_cut_length_mm)} mm</td>
+                    <td>${fmtN(sf.actual_jbr_width_mm)} mm</td>
+                    <td>${sf.started_at ? new Date(sf.started_at).toLocaleTimeString() : '—'}</td>
+                    <td><button type="button" class="btn green sm" onclick="SpgsFactoryV2UI.openFinishFlatbedModal('${sf.id}')">Finish & Print QR</button></td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table></div>
+        </div>`
+      : '';
+
+    if (!openJobs.length) {
+      return `${activeSection}<div class="fv2-empty">No open jobs in Flatbed queue.</div>`;
+    }
+
+    const cards = openJobs
+      .map((j) => {
+        const jobJbrs = s.semiJbrs.filter((x) => x.source_job_id === j.id || x.reserved_job_id === j.id);
+        const compatAvail = s.semiJbrs.filter((x) => x.status === 'available' && x.die_key === j.die_key);
+        return `
+          <div class="fv2-card">
+            <div class="fv2-card-head">
+              <div>
+                <div class="fv2-job-no">${escH(j.job_no)}</div>
+                <div class="fv2-spec-title">${escH(j.size_label)} • ${escH(j.material)}</div>
+                <div class="fv2-spec-sub">Target: <b>${fmtN(j.target_qty)}</b> rolls • ${escH(j.layout)} • ${fmtN(j.pcs_per_roll)} pcs/roll • Roll Web: ${fmtN(j.roll_length_m)} m</div>
+              </div>
+              <span class="fv2-pill ${j.production_mode === 'mode_b_extra_stock' ? 'purple' : 'teal'}">${j.production_mode === 'mode_b_extra_stock' ? `Mode B (+${j.extra_jbr_count} Extra)` : 'Mode A'}</span>
+            </div>
+            ${compatAvail.length ? `<div class="fv2-calc-preview">♻️ <b>${compatAvail.length} compatible Available Semi-JBR(s)</b> already in stock for ${escH(j.size_label)} ${escH(j.material)}! You can reserve them in <b>Semi-JBR Stock</b> without die-cutting new rolls.</div>` : ''}
+            <div class="fv2-spec-sub">Linked JBRs: ${jobJbrs.length ? jobJbrs.map((x) => `<b>${escH(x.sf_code)}</b> (${escH(x.status)}, ${fmtN(x.web_length_m)}m)`).join(', ') : 'None yet'}</div>
+            <div class="fv2-actions">
+              <button type="button" class="btn primary sm" onclick="SpgsFactoryV2UI.openStartFlatbedModal('${j.id}')">+ Start Flatbed JBR (2 Inputs)</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    return `${activeSection}<div class="fv2-grid">${cards}</div>`;
+  }
+
+  /* -------------------------------------------------------------------------
+   * SUB-TAB 3: SEMI-FINISHED JBR STOCK (SF-xxxx)
+   * ------------------------------------------------------------------------- */
+  function renderSemiJbrStock() {
+    const s = F().state;
+    let rows = s.semiJbrs.slice();
+    if (ui.jbrStatusFilter !== 'all') {
+      rows = rows.filter((r) => r.status === ui.jbrStatusFilter);
+    }
+
+    const toolbar = `
+      <div class="fv2-toolbar" style="margin-bottom:12px">
+        <div class="fv2-toolbar-left">
+          <select class="fv2-select" onchange="SpgsFactoryV2UI.setJbrStatusFilter(this.value)">
+            <option value="all" ${ui.jbrStatusFilter === 'all' ? 'selected' : ''}>All Semi-JBRs (${s.semiJbrs.length})</option>
+            <option value="available" ${ui.jbrStatusFilter === 'available' ? 'selected' : ''}>Available Stock</option>
+            <option value="reserved" ${ui.jbrStatusFilter === 'reserved' ? 'selected' : ''}>Reserved for Job</option>
+            <option value="in_use" ${ui.jbrStatusFilter === 'in_use' ? 'selected' : ''}>In Use (Slitter Locked)</option>
+            <option value="consumed" ${ui.jbrStatusFilter === 'consumed' ? 'selected' : ''}>Consumed</option>
+          </select>
+        </div>
+      </div>`;
+
+    if (!rows.length) {
+      return `${toolbar}<div class="fv2-empty">No Semi-Finished JBR records yet. Complete a Flatbed run to create an <b>SF-xxxx</b> stock roll.</div>`;
+    }
+
+    return `${toolbar}
+      <div class="fv2-table-wrap"><table class="fv2-table">
+        <thead><tr><th>SF Code</th><th>Die Spec</th><th>Width</th><th>Punches</th><th>Web (m)</th><th>Rem (m)</th><th>Area (m²)</th><th>Status</th><th>Reserved Job</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${rows
+            .map(
+              (sf) => `<tr>
+                <td><b>${escH(sf.sf_code)}</b><div class="fv2-spec-sub">From: ${escH(sf.source_job_no || 'Stock')}</div></td>
+                <td>${escH(sf.size_label)}<div class="fv2-spec-sub">${escH(sf.material)}</div></td>
+                <td>${fmtN(sf.actual_jbr_width_mm)} mm</td>
+                <td>${fmtN(sf.punching_count)}</td>
+                <td>${fmtN(sf.web_length_m)} m</td>
+                <td><b>${fmtN(sf.remaining_web_length_m)} m</b></td>
+                <td>${fmtN(sf.gross_area_sqm)} m²</td>
+                <td>${jbrStatusPill(sf.status)}</td>
+                <td>${escH(sf.reserved_job_no || '—')}</td>
+                <td>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap">
+                    ${sf.status === 'available' ? `<button type="button" class="btn primary sm" onclick="SpgsFactoryV2UI.openReserveJbrModal('${sf.id}')">Reserve</button>` : ''}
+                    ${sf.status === 'reserved' ? `<button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.releaseJbr('${sf.id}')">Release</button>` : ''}
+                    <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.reprintSfLabel('${sf.id}')">QR Label</button>
+                  </div>
+                </td>
+              </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table></div>`;
+  }
+
+  /* -------------------------------------------------------------------------
+   * SUB-TAB 4: SLITTER QUEUE (ESTIMATE ONLY + JBR LOCK)
+   * ------------------------------------------------------------------------- */
+  function renderSlitter() {
+    const f = F();
+    const s = f.state;
+    const openJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    if (!ui.selectedSlitterJobId && openJobs.length) ui.selectedSlitterJobId = openJobs[0].id;
+    const job = openJobs.find((j) => j.id === ui.selectedSlitterJobId) || openJobs[0] || null;
+
+    const activeRuns = s.slitterRuns.filter((r) => r.status === 'in_use');
+    const activeBox = activeRuns.length
+      ? `<div class="fv2-card" style="margin-bottom:14px;border-color:#f59e0b">
+          <div class="fv2-card-head"><b>Slitter Runs Currently In Use (${activeRuns.length})</b><span class="fv2-pill amber">JBR Locked</span></div>
+          <div class="fv2-table-wrap"><table class="fv2-table">
+            <thead><tr><th>Job</th><th>SF JBR</th><th>Machine / Operator</th><th>Lanes</th><th>Roll Web</th><th>Est. Rolls</th><th>Started</th><th>Action</th></tr></thead>
+            <tbody>
+              ${activeRuns
+                .map(
+                  (r) => `<tr>
+                    <td><b>${escH(r.job_no)}</b></td>
+                    <td><b>${escH(r.sf_code)}</b></td>
+                    <td>${escH(r.machine_name)} • ${escH(r.operator_name)}</td>
+                    <td>${r.lanes_across}</td>
+                    <td>${fmtN(r.roll_length_m)} m</td>
+                    <td>~${fmtN(r.estimated_rolls)} (Est)</td>
+                    <td>${new Date(r.started_at).toLocaleTimeString()}</td>
+                    <td><button type="button" class="btn green sm" onclick="SpgsFactoryV2UI.openFinishSlitterModal('${r.id}')">Finish Slitter Run</button></td>
+                  </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table></div>
+        </div>`
+      : '';
+
+    if (!job) {
+      return `${activeBox}<div class="fv2-empty">No open jobs available for Slitter.</div>`;
+    }
+
+    const eligibleJbrs = s.semiJbrs.filter(
+      (x) =>
+        (x.status === 'reserved' && x.reserved_job_id === job.id) ||
+        (x.status === 'available' && x.die_key === job.die_key)
+    );
+    const jobRuns = s.slitterRuns.filter((r) => r.job_id === job.id);
+
+    return `${activeBox}
+      <div class="fv2-toolbar" style="margin-bottom:12px">
+        <div class="fv2-toolbar-left">
+          <label style="font-weight:700;font-size:13px">Select Job:</label>
+          <select class="fv2-select" style="min-width:300px" onchange="SpgsFactoryV2UI.selectSlitterJob(this.value)">
+            ${openJobs
+              .map(
+                (j) => `<option value="${j.id}" ${j.id === job.id ? 'selected' : ''}>${escH(j.job_no)} — ${escH(j.size_label)} ${escH(j.material)} (${escH(j.layout)}, Target ${fmtN(j.target_qty)})</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="fv2-card" style="margin-bottom:14px">
+        <div class="fv2-card-head">
+          <div>
+            <div class="fv2-job-no">${escH(job.job_no)} — Ready Semi-JBRs for Slitting</div>
+            <div class="fv2-spec-sub">Auto Roll Length: <b>${fmtN(job.roll_length_m)} m/roll</b> (${job.label_height_mm}mm + ${job.gap_mm}mm gap × ${fmtN(job.pcs_per_roll)} ÷ ${job.up_count}UP) • Target: <b>${fmtN(job.target_qty)}</b> • Est. Slit So Far: <b>${fmtN(job.estimated_rolls)}</b></div>
+          </div>
+          <span class="fv2-pill teal">Estimate Only — Actuals at Packing</span>
+        </div>
+        ${
+          eligibleJbrs.length
+            ? `<div class="fv2-table-wrap"><table class="fv2-table">
+                <thead><tr><th>SF Code</th><th>Status</th><th>Actual Width</th><th>Available Web</th><th>Auto Lanes</th><th>Est. Rolls</th><th>Action</th></tr></thead>
+                <tbody>
+                  ${eligibleJbrs
+                    .map((sf) => {
+                      const lanes = f.calcLanesAcross(sf.actual_jbr_width_mm, job.label_width_mm, job.up_count);
+                      const webM = Number(sf.remaining_web_length_m || sf.web_length_m || 0);
+                      const est = f.calcEstimatedRolls(webM, job.roll_length_m, lanes);
+                      return `<tr>
+                        <td><b>${escH(sf.sf_code)}</b></td>
+                        <td>${jbrStatusPill(sf.status)}</td>
+                        <td>${fmtN(sf.actual_jbr_width_mm)} mm</td>
+                        <td><b>${fmtN(webM)} m</b></td>
+                        <td>${lanes} lane(s)</td>
+                        <td><b>~${fmtN(est)} rolls</b></td>
+                        <td><button type="button" class="btn primary sm" onclick="SpgsFactoryV2UI.openStartSlitterModal('${job.id}','${sf.id}')">▶ Start Slitting</button></td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table></div>`
+            : '<div class="fv2-empty">No Reserved or Compatible Available Semi-JBRs for this job yet. Die-cut one in <b>Flatbed</b> first.</div>'
+        }
+      </div>
+
+      ${
+        jobRuns.length
+          ? `<div class="fv2-card">
+              <b>Completed Slitter Runs for ${escH(job.job_no)}</b>
+              <div class="fv2-table-wrap"><table class="fv2-table">
+                <thead><tr><th>SF Code</th><th>Machine</th><th>Duration</th><th>Used Web</th><th>Est. Rolls</th><th>Status</th></tr></thead>
+                <tbody>
+                  ${jobRuns
+                    .map(
+                      (r) => `<tr>
+                        <td><b>${escH(r.sf_code)}</b></td>
+                        <td>${escH(r.machine_name)} (${escH(r.operator_name)})</td>
+                        <td>${fmtDur(r.duration_sec)}</td>
+                        <td>${fmtN(r.used_web_length_m)} m</td>
+                        <td>~${fmtN(r.estimated_rolls)}</td>
+                        <td>${r.status === 'completed' ? '<span class="fv2-pill green">Completed</span>' : '<span class="fv2-pill amber">In Use</span>'}</td>
+                      </tr>`
+                    )
+                    .join('')}
+                </tbody>
+              </table></div>
+            </div>`
+          : ''
+      }`;
+  }
+
+  /* -------------------------------------------------------------------------
+   * SUB-TAB 5: PACKING & PACKAGES (CONFIRMED ACTUALS + BOX/CRATE/LOOSE)
+   * ------------------------------------------------------------------------- */
+  function renderPacking() {
+    const s = F().state;
+    const openJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    if (!ui.selectedPackingJobId && openJobs.length) ui.selectedPackingJobId = openJobs[0].id;
+    const job = openJobs.find((j) => j.id === ui.selectedPackingJobId) || openJobs[0] || null;
+    if (!job) return '<div class="fv2-empty">No open jobs in Packing queue.</div>';
+
+    const runs = s.slitterRuns.filter((r) => r.job_id === job.id && r.status === 'completed');
+    const counts = s.packingCounts.filter((c) => c.job_id === job.id);
+    const pkgs = s.packages.filter((p) => p.job_id === job.id);
+    const unpackedAvail = Math.max(0, Number(job.confirmed_good_rolls || 0) - Number(job.packed_rolls || 0));
+
+    return `
+      <div class="fv2-toolbar" style="margin-bottom:12px">
+        <div class="fv2-toolbar-left">
+          <label style="font-weight:700;font-size:13px">Select Job:</label>
+          <select class="fv2-select" style="min-width:300px" onchange="SpgsFactoryV2UI.selectPackingJob(this.value)">
+            ${openJobs
+              .map(
+                (j) => `<option value="${j.id}" ${j.id === job.id ? 'selected' : ''}>${escH(j.job_no)} — ${escH(j.size_label)} ${escH(j.material)} (Actual ${fmtN(j.confirmed_good_rolls)} / Target ${fmtN(j.target_qty)})</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="fv2-toolbar-right">
+          <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.printRollLabelPrompt('${job.id}')">🖨 Print Roll Labels</button>
+        </div>
+      </div>
+
+      <div class="fv2-grid">
+        <!-- Card 1: Enter Confirmed Actual Count -->
+        <div class="fv2-card">
+          <div class="fv2-card-head">
+            <b>1. Confirmed Actual Roll Count</b>
+            <span class="fv2-pill green">Actual Good: ${fmtN(job.confirmed_good_rolls)}</span>
+          </div>
+          <div class="fv2-counters">
+            <div class="fv2-counter"><small>Target</small><b>${fmtN(job.target_qty)}</b></div>
+            <div class="fv2-counter"><small>Est. Slit</small><b>${fmtN(job.estimated_rolls)}</b></div>
+            <div class="fv2-counter"><small>Actual Good</small><b>${fmtN(job.confirmed_good_rolls)}</b></div>
+            <div class="fv2-counter"><small>Surplus</small><b>${fmtN(job.surplus_rolls)}</b></div>
+          </div>
+          <div class="grid" style="margin-top:4px">
+            <div class="field full">
+              <label>Slitter Run / Semi-JBR (Optional)</label>
+              <select id="fv2PackRunId" class="fv2-select">
+                <option value="">General Job Count</option>
+                ${runs.map((r) => `<option value="${r.id}">${escH(r.sf_code)} — Est ~${fmtN(r.estimated_rolls)} rolls</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>Confirmed Good Rolls</label><input id="fv2PackGood" type="number" min="0" step="1" placeholder="e.g. 48" /></div>
+            <div class="field"><label>Reject Rolls</label><input id="fv2PackReject" type="number" min="0" step="1" value="0" /></div>
+            <div class="field full"><label>Reject Reason (Required if Reject > 0)</label><input id="fv2PackRejectReason" placeholder="e.g. Splice / Adhesive tear / Print smudge" /></div>
+          </div>
+          <div class="fv2-actions">
+            <button type="button" class="btn primary sm" onclick="SpgsFactoryV2UI.submitPackingCount('${job.id}')">Save Confirmed Count</button>
+          </div>
+          ${
+            counts.length
+              ? `<div class="fv2-table-wrap"><table class="fv2-table">
+                  <thead><tr><th>JBR</th><th>Good</th><th>Reject</th><th>Reason</th><th>By</th></tr></thead>
+                  <tbody>${counts.map((c) => `<tr><td>${escH(c.sf_code || 'Job')}</td><td><b>${fmtN(c.good_rolls)}</b></td><td>${fmtN(c.reject_rolls)}</td><td>${escH(c.reject_reason || '—')}</td><td>${escH(c.packed_by)}</td></tr>`).join('')}</tbody>
+                </table></div>`
+              : ''
+          }
+        </div>
+
+        <!-- Card 2: Build Verified Packages (Boxes / Crates / Loose) -->
+        <div class="fv2-card">
+          <div class="fv2-card-head">
+            <b>2. Pack into Boxes / Crates / Loose</b>
+            <span class="fv2-pill teal">Unpacked Available: ${fmtN(unpackedAvail)}</span>
+          </div>
+          <div class="grid">
+            <div class="field">
+              <label>Package Type</label>
+              <select id="fv2PkgType" class="fv2-select">
+                <option value="box">Carton Box (BOX)</option>
+                <option value="crate">Plastic Crate (CRT)</option>
+                <option value="loose">Loose Rolls (LSE)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Rolls in Package</label>
+              <input id="fv2PkgRolls" type="number" min="1" step="1" value="${Math.min(25, unpackedAvail) || ''}" placeholder="e.g. 25" />
+            </div>
+            <div class="field full">
+              <label>Package Note (Optional)</label>
+              <input id="fv2PkgNote" placeholder="e.g. Box 1 of 4" />
+            </div>
+          </div>
+          <div class="fv2-actions">
+            <button type="button" class="btn green sm" onclick="SpgsFactoryV2UI.submitCreatePackage('${job.id}')">+ Create Package & Print QR</button>
+          </div>
+          ${
+            pkgs.length
+              ? `<div class="fv2-table-wrap"><table class="fv2-table">
+                  <thead><tr><th>Code</th><th>Type</th><th>Rolls</th><th>Status</th><th>Label</th></tr></thead>
+                  <tbody>${pkgs
+                    .map(
+                      (p) => `<tr>
+                        <td><b>${escH(p.package_code)}</b></td>
+                        <td>${escH(String(p.package_type || '').toUpperCase())}</td>
+                        <td><b>${fmtN(p.rolls_qty)}</b></td>
+                        <td>${p.status === 'ready' ? '<span class="fv2-pill green">Ready</span>' : p.status === 'dispatched' ? '<span class="fv2-pill amber">Dispatched</span>' : '<span class="fv2-pill blue">GRN Recv</span>'}</td>
+                        <td><button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.reprintPkgLabel('${p.id}')">QR</button></td>
+                      </tr>`
+                    )
+                    .join('')}</tbody>
+                </table></div>`
+              : '<div class="fv2-empty">No packages created yet.</div>'
+          }
+        </div>
+      </div>`;
+  }
+
+  /* -------------------------------------------------------------------------
+   * SUB-TAB 6: MULTI-PARTIAL DISPATCH + TOUCH SIGNATURE
+   * ------------------------------------------------------------------------- */
+  function renderDispatch() {
+    const s = F().state;
+    const openJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    if (!ui.selectedDispatchJobId && openJobs.length) {
+      const withReady = openJobs.find((j) => s.packages.some((p) => p.job_id === j.id && p.status === 'ready'));
+      ui.selectedDispatchJobId = (withReady || openJobs[0]).id;
+    }
+    const job = openJobs.find((j) => j.id === ui.selectedDispatchJobId) || openJobs[0] || null;
+    if (!job) return '<div class="fv2-empty">No open jobs available for dispatch.</div>';
+
+    const readyPkgs = s.packages.filter((p) => p.job_id === job.id && p.status === 'ready');
+    const jobDsps = s.dispatches.filter((d) => d.job_id === job.id);
+    const balance = Math.max(0, Number(job.target_qty || 0) - Number(job.dispatched_rolls || 0));
+
+    return `
+      <div class="fv2-toolbar" style="margin-bottom:12px">
+        <div class="fv2-toolbar-left">
+          <label style="font-weight:700;font-size:13px">Select Job:</label>
+          <select class="fv2-select" style="min-width:300px" onchange="SpgsFactoryV2UI.selectDispatchJob(this.value)">
+            ${openJobs
+              .map(
+                (j) => `<option value="${j.id}" ${j.id === job.id ? 'selected' : ''}>${escH(j.job_no)} — ${escH(j.size_label)} ${escH(j.material)} (Sent ${fmtN(j.dispatched_rolls)} / Target ${fmtN(j.target_qty)})</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="fv2-toolbar-right">
+          <button type="button" class="btn green sm" onclick="SpgsFactoryV2UI.openCloseJobModal('${job.id}')">✓ Mark Total Job Done</button>
+        </div>
+      </div>
+
+      <div class="fv2-grid">
+        <div class="fv2-card">
+          <div class="fv2-card-head">
+            <b>Create Partial Dispatch (#${jobDsps.length + 1})</b>
+            <span class="fv2-pill amber">Balance to Target: ${fmtN(balance)} Rolls</span>
+          </div>
+          <div class="fv2-spec-sub">Partial dispatch does <b>NOT</b> close this job. You can send multiple deliveries until you click <b>Total Job Done</b>.</div>
+
+          ${
+            readyPkgs.length
+              ? `<div>
+                  <div style="font-weight:800;font-size:12px;margin-bottom:6px">Select Verified Ready Packages (${readyPkgs.length}):</div>
+                  ${readyPkgs
+                    .map(
+                      (p) => `<label class="fv2-pkg-check">
+                        <span><b>${escH(p.package_code)}</b> (${escH(String(p.package_type).toUpperCase())}) — <b>${fmtN(p.rolls_qty)} rolls</b></span>
+                        <input type="checkbox" class="fv2-dsp-pkg-cb" value="${p.id}" checked />
+                      </label>`
+                    )
+                    .join('')}
+                </div>
+                <div class="grid">
+                  <div class="field"><label>Receiver / Driver Name *</label><input id="fv2DspReceiver" placeholder="Full name" /></div>
+                  <div class="field"><label>Receiver Phone</label><input id="fv2DspPhone" placeholder="07X..." /></div>
+                  <div class="field"><label>Vehicle No.</label><input id="fv2DspVehicle" placeholder="e.g. WP-CAB-1234" /></div>
+                  <div class="field"><label>Courier / Transport</label><input id="fv2DspCourier" placeholder="Company Van / CityPak" /></div>
+                  <div class="field full"><label>Dispatch Note</label><input id="fv2DspNote" placeholder="Optional delivery remark" /></div>
+                </div>
+                <div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+                    <label style="font-weight:800;font-size:12px">Receiver Touch Signature *</label>
+                    <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.clearSignature()">Clear Signature</button>
+                  </div>
+                  <div class="fv2-sig-wrap"><canvas id="fv2SigCanvas" class="fv2-sig-canvas" width="520" height="150"></canvas></div>
+                </div>
+                <div class="fv2-actions">
+                  <button type="button" class="btn primary" onclick="SpgsFactoryV2UI.submitPartialDispatch('${job.id}')">Lock Partial Dispatch & Download Receipt PDF</button>
+                </div>`
+              : '<div class="fv2-empty">No Ready packages to dispatch for this job. Pack confirmed rolls in <b>Packing & Packages</b> first.</div>'
+          }
+        </div>
+
+        <div class="fv2-card">
+          <div class="fv2-card-head">
+            <b>Dispatches Sent for ${escH(job.job_no)} (${jobDsps.length})</b>
+            <span class="fv2-pill teal">Total Sent: ${fmtN(job.dispatched_rolls)}</span>
+          </div>
+          ${
+            jobDsps.length
+              ? `<div class="fv2-table-wrap"><table class="fv2-table">
+                  <thead><tr><th>Dispatch No</th><th>Qty</th><th>Packages</th><th>Receiver</th><th>GRN</th><th>Receipt</th></tr></thead>
+                  <tbody>${jobDsps
+                    .map(
+                      (d) => `<tr>
+                        <td><b>${escH(d.dispatch_no)}</b><div class="fv2-spec-sub">#${d.dispatch_seq} • ${new Date(d.dispatched_at || d.created_at).toLocaleDateString()}</div></td>
+                        <td><b>${fmtN(d.dispatched_rolls)}</b></td>
+                        <td>${escH((d.package_codes || []).join(', '))}</td>
+                        <td>${escH(d.receiver_name)}</td>
+                        <td>${d.grn_status === 'received' ? '<span class="fv2-pill green">GRN Done</span>' : '<span class="fv2-pill amber">Pending</span>'}</td>
+                        <td><button type="button" class="btn ghost sm" onclick="SpgsFactoryV2.downloadDispatchReceiptPdf('${d.id}')">PDF</button></td>
+                      </tr>`
+                    )
+                    .join('')}</tbody>
+                </table></div>`
+              : '<div class="fv2-empty">No partial dispatches sent yet for this job.</div>'
+          }
+        </div>
+      </div>`;
+  }
+
+  /* -------------------------------------------------------------------------
+   * SUB-TAB 7: HEAD OFFICE PARTIAL GRN
+   * ------------------------------------------------------------------------- */
+  function renderGrn() {
+    const s = F().state;
+    const pending = s.dispatches.filter((d) => d.grn_status === 'pending');
+    const grns = s.grns;
+
+    return `
+      <div class="fv2-card" style="margin-bottom:14px">
+        <div class="fv2-card-head">
+          <b>Pending Factory Dispatches Awaiting Head Office GRN (${pending.length})</b>
+          <span class="fv2-pill teal">Partial GRN Enabled per Dispatch</span>
+        </div>
+        ${
+          pending.length
+            ? `<div class="fv2-table-wrap"><table class="fv2-table">
+                <thead><tr><th>Dispatch No</th><th>Parent Job</th><th>Dispatched Qty</th><th>Packages</th><th>Receiver / Vehicle</th><th>Dispatched At</th><th>Action</th></tr></thead>
+                <tbody>${pending
+                  .map(
+                    (d) => `<tr>
+                      <td><b>${escH(d.dispatch_no)}</b> (#${d.dispatch_seq})</td>
+                      <td><b>${escH(d.job_no)}</b></td>
+                      <td><b>${fmtN(d.dispatched_rolls)} Rolls</b></td>
+                      <td>${escH((d.package_codes || []).join(', '))}</td>
+                      <td>${escH(d.receiver_name)} ${d.vehicle_no ? `• ${escH(d.vehicle_no)}` : ''}</td>
+                      <td>${new Date(d.dispatched_at || d.created_at).toLocaleString()}</td>
+                      <td>
+                        <div style="display:flex;gap:6px">
+                          <button type="button" class="btn green sm" onclick="SpgsFactoryV2UI.openGrnModal('${d.id}')">Count & Post GRN</button>
+                          <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2.downloadDispatchReceiptPdf('${d.id}')">Receipt</button>
+                        </div>
+                      </td>
+                    </tr>`
+                  )
+                  .join('')}</tbody>
+              </table></div>`
+            : '<div class="fv2-empty">All factory dispatches have been received and GRN posted!</div>'
+        }
+      </div>
+
+      <div class="fv2-card">
+        <div class="fv2-card-head"><b>Completed Head Office GRNs (${grns.length})</b></div>
+        ${
+          grns.length
+            ? `<div class="fv2-table-wrap"><table class="fv2-table">
+                <thead><tr><th>GRN No</th><th>Job / Dispatch</th><th>Dispatched</th><th>Received</th><th>Variance</th><th>Counted By</th><th>PDF</th></tr></thead>
+                <tbody>${grns
+                  .map(
+                    (g) => `<tr>
+                      <td><b>${escH(g.grn_no)}</b><div class="fv2-spec-sub">${new Date(g.received_at || g.created_at).toLocaleString()}</div></td>
+                      <td>${escH(g.job_no)}<div class="fv2-spec-sub">${escH(g.dispatch_no)}</div></td>
+                      <td>${fmtN(g.dispatched_rolls)}</td>
+                      <td><b>${fmtN(g.received_rolls)}</b></td>
+                      <td style="font-weight:800;color:${Number(g.variance_rolls) === 0 ? '#166534' : '#dc2626'}">${fmtN(g.variance_rolls)} ${g.variance_reason ? `(${escH(g.variance_reason)})` : ''}</td>
+                      <td>${escH(g.counted_by)}</td>
+                      <td><button type="button" class="btn ghost sm" onclick="SpgsFactoryV2.downloadFactoryGrnPdf('${g.id}')">GRN PDF</button></td>
+                    </tr>`
+                  )
+                  .join('')}</tbody>
+              </table></div>`
+            : '<div class="fv2-empty">No GRNs recorded yet.</div>'
+        }
+      </div>`;
+  }
+
+  /* -------------------------------------------------------------------------
+   * Modals & Interactive Handlers
+   * ------------------------------------------------------------------------- */
+  function openNewJobModal(prefill = {}) {
+    const f = F();
+    const items = Array.isArray(window.state?.items) ? window.state.items : [];
+    const body = document.getElementById('fv2NewJobBody');
+    if (!body) return;
+
+    body.innerHTML = `
+      <div class="grid">
+        <div class="field full">
+          <label>Quick Fill from Label Master (Optional)</label>
+          <select id="fv2NJItemPick" class="fv2-select" onchange="SpgsFactoryV2UI.applyItemPrefill(this.value)">
+            <option value="">-- Enter manually or select Label Master item --</option>
+            ${items
+              .map(
+                (it) => `<option value="${escH(it.id)}">${escH(it.size || '')} • ${escH(it.material || '')} • ${escH(it.layout || '1UP')} • ${fmtN(it.pcs)} pcs/roll</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+        <div class="field"><label>Label Size (e.g. 50mm x 30mm)</label><input id="fv2NJSize" value="${escH(prefill.sizeLabel || '50mm x 30mm')}" oninput="SpgsFactoryV2UI.updateNewJobPreview()" /></div>
+        <div class="field"><label>Material</label><input id="fv2NJMat" value="${escH(prefill.material || 'DT ECO')}" oninput="SpgsFactoryV2UI.updateNewJobPreview()" /></div>
+        <div class="field"><label>Layout (UP)</label><input id="fv2NJLayout" value="${escH(prefill.layout || '1UP')}" oninput="SpgsFactoryV2UI.updateNewJobPreview()" /></div>
+        <div class="field"><label>Pieces / Roll</label><input id="fv2NJPcs" type="number" value="${prefill.pcsPerRoll || 1000}" oninput="SpgsFactoryV2UI.updateNewJobPreview()" /></div>
+        <div class="field"><label>Gap (mm)</label><input id="fv2NJGap" type="number" step="0.5" value="${prefill.gapMm ?? 3}" oninput="SpgsFactoryV2UI.updateNewJobPreview()" /></div>
+        <div class="field"><label>Core Size (inch)</label><input id="fv2NJCore" type="number" step="0.5" value="${prefill.coreSizeInch ?? 1}" /></div>
+        <div class="field"><label>Target Qty (Rolls) *</label><input id="fv2NJTarget" type="number" min="1" value="${prefill.targetQty || 100}" /></div>
+        <div class="field"><label>Required Date</label><input id="fv2NJDate" type="date" value="${escH(prefill.requiredDate || '')}" /></div>
+        <div class="field">
+          <label>Production Mode</label>
+          <select id="fv2NJMode" class="fv2-select" onchange="document.getElementById('fv2NJExtraWrap').style.display=this.value==='mode_b_extra_stock'?'block':'none'">
+            <option value="mode_a_exact">Mode A — Exact Target Only</option>
+            <option value="mode_b_extra_stock">Mode B — Die-Cut Extra JBR for Stock</option>
+          </select>
+        </div>
+        <div class="field" id="fv2NJExtraWrap" style="display:none"><label>Extra Stock JBR Count</label><input id="fv2NJExtra" type="number" min="1" value="1" /></div>
+        <div class="field">
+          <label>Priority</label>
+          <select id="fv2NJPrio" class="fv2-select">
+            <option value="normal">Normal</option>
+            <option value="urgent">Urgent</option>
+            <option value="critical">Critical</option>
+          </select>
+        </div>
+        <div class="field full"><label>Factory Instructions (No customer names/prices)</label><input id="fv2NJNote" value="${escH(prefill.factoryInstructions || '')}" placeholder="Core direction, packaging note, urgency..." /></div>
+      </div>
+      <div id="fv2NJPreview" class="fv2-calc-preview" style="margin-top:10px"></div>
+      <div id="fv2NJCompatJbrs" style="margin-top:10px"></div>
+      <div class="actions" style="margin-top:12px">
+        <button type="button" class="btn primary" onclick="SpgsFactoryV2UI.submitNewJob()">Create Parent Factory Job</button>
+      </div>`;
+
+    document.getElementById('fv2NewJobModal').classList.add('show');
+    updateNewJobPreview();
+  }
+
+  function applyItemPrefill(itemId) {
+    const it = (window.state?.items || []).find((x) => String(x.id) === String(itemId));
+    if (!it) return;
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
+    set('fv2NJSize', it.size || '');
+    set('fv2NJMat', it.material || '');
+    set('fv2NJLayout', it.layout || '1UP');
+    set('fv2NJPcs', it.pcs || 1000);
+    set('fv2NJCore', it.coreSize || 1);
+    updateNewJobPreview();
+  }
+
+  function updateNewJobPreview() {
+    const f = F();
+    const size = f.parseSizeMm(document.getElementById('fv2NJSize')?.value);
+    const mat = document.getElementById('fv2NJMat')?.value || '';
+    const up = f.parseUpCount(document.getElementById('fv2NJLayout')?.value || '1UP');
+    const pcs = Number(document.getElementById('fv2NJPcs')?.value || 1000);
+    const gap = Number(document.getElementById('fv2NJGap')?.value ?? 3);
+    const rollLen = f.calcRollLengthM(size.heightMm, gap, pcs, up);
+    const dieKey = f.buildDieKey(size.widthMm, size.heightMm, mat);
+
+    const prev = document.getElementById('fv2NJPreview');
+    if (prev) {
+      prev.innerHTML = `<span><b>Auto Roll Length:</b> ${fmtN(rollLen)} m / roll</span><span><b>Die Key:</b> ${escH(dieKey)}</span>`;
+    }
+
+    const compat = f.state.semiJbrs.filter((x) => x.status === 'available' && x.die_key === dieKey);
+    const box = document.getElementById('fv2NJCompatJbrs');
+    if (box) {
+      if (compat.length) {
+        box.innerHTML = `
+          <div style="font-weight:800;font-size:12px;margin-bottom:6px;color:#087f83">♻️ Compatible Available Semi-Finished JBRs Found (${compat.length}) — Check to reserve straight to Slitter:</div>
+          ${compat
+            .map((sf) => {
+              const lanes = f.calcLanesAcross(sf.actual_jbr_width_mm, size.widthMm, up);
+              const remM = Number(sf.remaining_web_length_m || sf.web_length_m || 0);
+              const est = f.calcEstimatedRolls(remM, rollLen, lanes);
+              return `<label class="fv2-pkg-check">
+                <span><b>${escH(sf.sf_code)}</b> • ${fmtN(sf.actual_jbr_width_mm)}mm × ${fmtN(remM)}m • Est ~<b>${fmtN(est)} rolls</b> (${lanes} lanes)</span>
+                <input type="checkbox" class="fv2-nj-reserve-cb" value="${sf.id}" />
+              </label>`;
+            })
+            .join('')}`;
+      } else {
+        box.innerHTML = '';
+      }
+    }
+  }
+
+  async function submitNewJob() {
+    try {
+      const reserveIds = Array.from(document.querySelectorAll('.fv2-nj-reserve-cb:checked')).map((el) => el.value);
+      const job = await F().createFactoryJob({
+        sizeLabel: document.getElementById('fv2NJSize')?.value,
+        material: document.getElementById('fv2NJMat')?.value,
+        layout: document.getElementById('fv2NJLayout')?.value,
+        pcsPerRoll: Number(document.getElementById('fv2NJPcs')?.value || 1000),
+        gapMm: Number(document.getElementById('fv2NJGap')?.value ?? 3),
+        coreSizeInch: Number(document.getElementById('fv2NJCore')?.value ?? 1),
+        targetQty: Number(document.getElementById('fv2NJTarget')?.value || 1),
+        requiredDate: document.getElementById('fv2NJDate')?.value || '',
+        productionMode: document.getElementById('fv2NJMode')?.value || 'mode_a_exact',
+        extraJbrCount: Number(document.getElementById('fv2NJExtra')?.value || 0),
+        priority: document.getElementById('fv2NJPrio')?.value || 'normal',
+        factoryInstructions: document.getElementById('fv2NJNote')?.value || '',
+        reserveJbrIds: reserveIds,
+      });
+      window.closeModal?.('fv2NewJobModal');
+      notify(`Created Parent Job ${job.job_no}`);
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  function openStartFlatbedModal(jobId) {
+    const job = F().state.jobs.find((j) => j.id === jobId);
+    if (!job) return;
+    document.getElementById('fv2ActionModalTitle').textContent = `Start Flatbed JBR — ${job.job_no}`;
+    document.getElementById('fv2ActionModalBody').innerHTML = `
+      <div class="fv2-spec-sub" style="margin-bottom:10px"><b>${escH(job.size_label)} • ${escH(job.material)}</b> (Target ${fmtN(job.target_qty)} rolls). Enter only 2 measurements to start; Punching Count is entered at Finish.</div>
+      <div class="grid">
+        <div class="field"><label>1. Die-Cut Length (mm / punch) *</label><input id="fv2FbDieLen" type="number" step="0.1" value="${Number(job.label_height_mm || 30) + Number(job.gap_mm || 3)}" /></div>
+        <div class="field"><label>2. Actual JBR Width (mm) *</label><input id="fv2FbWidth" type="number" step="1" value="${Math.max(100, Number(job.label_width_mm || 50) * Number(job.up_count || 1) + 10)}" /></div>
+        <div class="field full"><label>Operator Note (Optional)</label><input id="fv2FbNote" placeholder="JBR batch / die cylinder ref" /></div>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button type="button" class="btn primary" onclick="SpgsFactoryV2UI.confirmStartFlatbed('${job.id}')">▶ Start Flatbed Run</button>
+      </div>`;
+    document.getElementById('fv2ActionModal').classList.add('show');
+  }
+
+  async function confirmStartFlatbed(jobId) {
+    try {
+      const sf = await F().startFlatbedJbr(jobId, {
+        dieCutLengthMm: Number(document.getElementById('fv2FbDieLen')?.value || 0),
+        actualJbrWidthMm: Number(document.getElementById('fv2FbWidth')?.value || 0),
+        notes: document.getElementById('fv2FbNote')?.value || '',
+      });
+      window.closeModal?.('fv2ActionModal');
+      notify(`Flatbed started: ${sf.sf_code}`);
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  function openFinishFlatbedModal(sfId) {
+    const sf = F().state.semiJbrs.find((x) => x.id === sfId);
+    if (!sf) return;
+    document.getElementById('fv2ActionModalTitle').textContent = `Finish Flatbed — ${sf.sf_code}`;
+    document.getElementById('fv2ActionModalBody').innerHTML = `
+      <div class="fv2-spec-sub" style="margin-bottom:10px">Die-Cut Length: <b>${fmtN(sf.die_cut_length_mm)} mm/punch</b> • Width: <b>${fmtN(sf.actual_jbr_width_mm)} mm</b></div>
+      <div class="grid">
+        <div class="field full"><label>3. Total Punching Count *</label><input id="fv2FbPunch" type="number" min="1" step="1" placeholder="e.g. 45000" oninput="SpgsFactoryV2UI.previewFlatbedFinish(${sf.die_cut_length_mm},${sf.actual_jbr_width_mm})" /></div>
+        <div class="field full">
+          <label class="checkline"><input id="fv2FbToStock" type="checkbox" /> Save as <b>Available Extra Stock</b> (Mode B — do not reserve to ${escH(sf.source_job_no)})</label>
+        </div>
+      </div>
+      <div id="fv2FbFinishPreview" class="fv2-calc-preview" style="margin-top:8px">Enter Punching Count to auto-calculate Web Length (m) and Gross Area (m²).</div>
+      <div class="actions" style="margin-top:12px">
+        <button type="button" class="btn green" onclick="SpgsFactoryV2UI.confirmFinishFlatbed('${sf.id}')">✓ Finish & Print SF QR Label</button>
+      </div>`;
+    document.getElementById('fv2ActionModal').classList.add('show');
+  }
+
+  function previewFlatbedFinish(dieCutMm, widthMm) {
+    const p = Number(document.getElementById('fv2FbPunch')?.value || 0);
+    const webM = Math.round(((dieCutMm * p) / 1000) * 1000) / 1000;
+    const area = Math.round(((widthMm / 1000) * webM) * 1000) / 1000;
+    const el = document.getElementById('fv2FbFinishPreview');
+    if (el) el.innerHTML = `<span><b>Auto Web Length:</b> ${fmtN(webM)} m</span><span><b>Gross Area:</b> ${fmtN(area)} m²</span>`;
+  }
+
+  async function confirmFinishFlatbed(sfId) {
+    try {
+      const saved = await F().finishFlatbedJbr(sfId, {
+        punchingCount: Number(document.getElementById('fv2FbPunch')?.value || 0),
+        keepForStock: Boolean(document.getElementById('fv2FbToStock')?.checked),
+      });
+      window.closeModal?.('fv2ActionModal');
+      notify(`Flatbed finished: ${saved.sf_code} (${saved.web_length_m} m)`);
+      F().printSemiJbrLabel(saved);
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  function openReserveJbrModal(sfId) {
+    const sf = F().state.semiJbrs.find((x) => x.id === sfId);
+    if (!sf) return;
+    const jobs = F().state.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    document.getElementById('fv2ActionModalTitle').textContent = `Reserve ${sf.sf_code} for Job`;
+    document.getElementById('fv2ActionModalBody').innerHTML = `
+      <div class="field">
+        <label>Select Target Job</label>
+        <select id="fv2ReserveJobSel" class="fv2-select">
+          ${jobs
+            .map(
+              (j) => `<option value="${j.id}">${escH(j.job_no)} — ${escH(j.size_label)} ${escH(j.material)} (${escH(j.layout)}, Target ${fmtN(j.target_qty)})${j.die_key === sf.die_key ? ' ★ EXACT DIE MATCH' : ''}</option>`
+            )
+            .join('')}
+        </select>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button type="button" class="btn primary" onclick="SpgsFactoryV2UI.confirmReserveJbr('${sf.id}')">Reserve for Slitter</button>
+      </div>`;
+    document.getElementById('fv2ActionModal').classList.add('show');
+  }
+
+  async function confirmReserveJbr(sfId) {
+    try {
+      const jobId = document.getElementById('fv2ReserveJobSel')?.value;
+      await F().reserveSemiJbr(sfId, jobId);
+      window.closeModal?.('fv2ActionModal');
+      notify('Semi-Finished JBR reserved for Slitter!');
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  async function releaseJbr(sfId) {
+    try {
+      await F().releaseSemiJbr(sfId);
+      notify('Released back to Available Semi-JBR Stock.');
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  function openStartSlitterModal(jobId, sfId) {
+    const f = F();
+    const job = f.state.jobs.find((j) => j.id === jobId);
+    const sf = f.state.semiJbrs.find((x) => x.id === sfId);
+    if (!job || !sf) return;
+    const autoLanes = f.calcLanesAcross(sf.actual_jbr_width_mm, job.label_width_mm, job.up_count);
+    const webM = Number(sf.remaining_web_length_m || sf.web_length_m || 0);
+    const autoEst = f.calcEstimatedRolls(webM, job.roll_length_m, autoLanes);
+
+    document.getElementById('fv2ActionModalTitle').textContent = `Start Slitter — ${sf.sf_code} → ${job.job_no}`;
+    document.getElementById('fv2ActionModalBody').innerHTML = `
+      <div class="fv2-calc-preview" style="margin-bottom:10px">
+        <span><b>Available Web:</b> ${fmtN(webM)} m</span>
+        <span><b>Auto Roll Length:</b> ${fmtN(job.roll_length_m)} m</span>
+        <span><b>Est. Output:</b> ~${fmtN(autoEst)} rolls</span>
+      </div>
+      <div class="grid">
+        <div class="field"><label>Slitter Machine</label><input id="fv2SlitMachine" value="Slitter 1" /></div>
+        <div class="field"><label>Lanes Across JBR</label><input id="fv2SlitLanes" type="number" min="1" value="${autoLanes}" /></div>
+        <div class="field full"><label>Roll Web Length (m / roll)</label><input id="fv2SlitRollLen" type="number" step="0.1" value="${job.roll_length_m}" /></div>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button type="button" class="btn primary" onclick="SpgsFactoryV2UI.confirmStartSlitter('${job.id}','${sf.id}')">🔒 Lock JBR & Start Slitting</button>
+      </div>`;
+    document.getElementById('fv2ActionModal').classList.add('show');
+  }
+
+  async function confirmStartSlitter(jobId, sfId) {
+    try {
+      await F().startSlitterRun(jobId, sfId, {
+        machineName: document.getElementById('fv2SlitMachine')?.value || 'Slitter 1',
+        lanesAcross: Number(document.getElementById('fv2SlitLanes')?.value || 1),
+        rollLengthM: Number(document.getElementById('fv2SlitRollLen')?.value || 33),
+      });
+      window.closeModal?.('fv2ActionModal');
+      notify('Slitter started & JBR locked In Use.');
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  function openFinishSlitterModal(runId) {
+    const run = F().state.slitterRuns.find((r) => r.id === runId);
+    if (!run) return;
+    const sf = F().state.semiJbrs.find((x) => x.id === run.semi_jbr_id);
+    const maxWeb = Number(sf?.remaining_web_length_m || sf?.web_length_m || run.used_web_length_m || 0);
+    document.getElementById('fv2ActionModalTitle').textContent = `Finish Slitter Run — ${run.sf_code}`;
+    document.getElementById('fv2ActionModalBody').innerHTML = `
+      <div class="fv2-spec-sub" style="margin-bottom:10px">Output recorded here is <b>Estimate Only</b>. Packing will enter Confirmed Actual rolls. If you did not slit the full JBR, enter actual used meters and the remaining web will automatically return to <b>Available Semi-JBR Stock</b>!</div>
+      <div class="grid">
+        <div class="field"><label>Web Meters Used (Max ${fmtN(maxWeb)} m)</label><input id="fv2SlitUsedWeb" type="number" step="0.5" max="${maxWeb}" value="${maxWeb}" /></div>
+        <div class="field"><label>Estimated Rolls Produced</label><input id="fv2SlitEstRolls" type="number" min="0" value="${run.estimated_rolls}" /></div>
+        <div class="field full"><label>Slitter Note</label><input id="fv2SlitEndNote" placeholder="Optional note" /></div>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button type="button" class="btn green" onclick="SpgsFactoryV2UI.confirmFinishSlitter('${run.id}')">✓ Finish Slitter Run</button>
+      </div>`;
+    document.getElementById('fv2ActionModal').classList.add('show');
+  }
+
+  async function confirmFinishSlitter(runId) {
+    try {
+      await F().finishSlitterRun(runId, {
+        usedWebLengthM: Number(document.getElementById('fv2SlitUsedWeb')?.value || 0),
+        estimatedRolls: Number(document.getElementById('fv2SlitEstRolls')?.value || 0),
+        notes: document.getElementById('fv2SlitEndNote')?.value || '',
+      });
+      window.closeModal?.('fv2ActionModal');
+      notify('Slitter run finished — ready for Packing!');
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  async function submitPackingCount(jobId) {
+    try {
+      await F().recordPackingCount(jobId, {
+        slitterRunId: document.getElementById('fv2PackRunId')?.value || null,
+        goodRolls: Number(document.getElementById('fv2PackGood')?.value || 0),
+        rejectRolls: Number(document.getElementById('fv2PackReject')?.value || 0),
+        rejectReason: document.getElementById('fv2PackRejectReason')?.value || '',
+      });
+      notify('Confirmed Actual packing count saved!');
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  async function submitCreatePackage(jobId) {
+    try {
+      const pkg = await F().createPackage(jobId, {
+        packageType: document.getElementById('fv2PkgType')?.value || 'box',
+        rollsQty: Number(document.getElementById('fv2PkgRolls')?.value || 0),
+        notes: document.getElementById('fv2PkgNote')?.value || '',
+      });
+      const job = F().state.jobs.find((j) => j.id === jobId);
+      notify(`Created ${pkg.package_code} (${pkg.rolls_qty} rolls)`);
+      F().printPackageLabel(pkg, job);
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+   * HTML5 Touch & Mouse Signature Pad
+   * ------------------------------------------------------------------------- */
+  function initSignaturePad() {
+    const canvas = document.getElementById('fv2SigCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    let drawing = false;
+    let hasInk = false;
+
+    const getPos = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const pt = e.touches ? e.touches[0] : e;
+      return {
+        x: ((pt.clientX - rect.left) * canvas.width) / rect.width,
+        y: ((pt.clientY - rect.top) * canvas.height) / rect.height,
+      };
+    };
+
+    const start = (e) => {
+      e.preventDefault();
+      drawing = true;
+      const p = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+    };
+    const move = (e) => {
+      if (!drawing) return;
+      e.preventDefault();
+      hasInk = true;
+      const p = getPos(e);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    };
+    const end = () => { drawing = false; };
+
+    canvas.onmousedown = start;
+    canvas.onmousemove = move;
+    window.addEventListener('mouseup', end);
+    canvas.ontouchstart = start;
+    canvas.ontouchmove = move;
+    canvas.ontouchend = end;
+
+    ui.sigPad = {
+      clear: () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        hasInk = false;
+      },
+      toDataUrl: () => (hasInk ? canvas.toDataURL('image/png') : ''),
+    };
+  }
+
+  function clearSignature() {
+    ui.sigPad?.clear();
+  }
+
+  async function submitPartialDispatch(jobId) {
+    try {
+      const pkgIds = Array.from(document.querySelectorAll('.fv2-dsp-pkg-cb:checked')).map((el) => el.value);
+      const sig = ui.sigPad?.toDataUrl() || '';
+      const dsp = await F().createPartialDispatch(jobId, {
+        packageIds: pkgIds,
+        receiverName: document.getElementById('fv2DspReceiver')?.value || '',
+        receiverPhone: document.getElementById('fv2DspPhone')?.value || '',
+        vehicleNo: document.getElementById('fv2DspVehicle')?.value || '',
+        courierName: document.getElementById('fv2DspCourier')?.value || '',
+        notes: document.getElementById('fv2DspNote')?.value || '',
+        signatureDataUrl: sig,
+      });
+      notify(`Partial Dispatch ${dsp.dispatch_no} locked! Parent job remains open.`);
+      F().downloadDispatchReceiptPdf(dsp.id);
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  function openCloseJobModal(jobId) {
+    const job = F().state.jobs.find((j) => j.id === jobId);
+    if (!job) return;
+    const readyPkgs = F().state.packages.filter((p) => p.job_id === jobId && p.status === 'ready');
+    const shortQty = Math.max(0, Number(job.target_qty || 0) - Number(job.dispatched_rolls || 0));
+    const needsReason = shortQty > 0 || readyPkgs.length > 0;
+
+    document.getElementById('fv2CloseJobBody').innerHTML = `
+      <div class="fv2-spec-title">${escH(job.job_no)} — ${escH(job.size_label)} ${escH(job.material)}</div>
+      <div class="fv2-counters" style="margin:10px 0">
+        <div class="fv2-counter"><small>Target</small><b>${fmtN(job.target_qty)}</b></div>
+        <div class="fv2-counter"><small>Confirmed Actual</small><b>${fmtN(job.confirmed_good_rolls)}</b></div>
+        <div class="fv2-counter"><small>Dispatched</small><b>${fmtN(job.dispatched_rolls)}</b></div>
+        <div class="fv2-counter"><small>Shortfall</small><b>${fmtN(shortQty)}</b></div>
+      </div>
+      ${
+        needsReason
+          ? `<div class="fv2-privacy-banner" style="margin-bottom:10px">⚠️ Target shortfall (${fmtN(shortQty)} rolls) or ${readyPkgs.length} undispatched package(s) remain. Supervisor Exception Reason is required to close early.</div>`
+          : '<div class="fv2-calc-preview" style="margin-bottom:10px">✅ Target reached and all packages dispatched. Unused reserved JBRs will automatically return to Available stock.</div>'
+      }
+      <div class="field">
+        <label>Supervisor Exception / Closure Note ${needsReason ? '*' : '(Optional)'}</label>
+        <input id="fv2CloseReason" placeholder="e.g. Customer accepted short quantity / Balance cancelled" />
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button type="button" class="btn green" onclick="SpgsFactoryV2UI.confirmCloseJob('${job.id}')">✓ Confirm Total Job Done</button>
+      </div>`;
+    document.getElementById('fv2CloseJobModal').classList.add('show');
+  }
+
+  async function confirmCloseJob(jobId) {
+    try {
+      await F().markTotalJobDone(jobId, {
+        exceptionReason: document.getElementById('fv2CloseReason')?.value || '',
+      });
+      window.closeModal?.('fv2CloseJobModal');
+      notify('Job marked Total Job Done! Unused JBRs returned to stock.');
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  function openGrnModal(dispatchId) {
+    const dsp = F().state.dispatches.find((d) => d.id === dispatchId);
+    if (!dsp) return;
+    document.getElementById('fv2ActionModalTitle').textContent = `Head Office GRN — ${dsp.dispatch_no}`;
+    document.getElementById('fv2ActionModalBody').innerHTML = `
+      <div class="fv2-spec-sub" style="margin-bottom:10px">Parent Job: <b>${escH(dsp.job_no)}</b> • Factory Dispatched: <b>${fmtN(dsp.dispatched_rolls)} Rolls</b> (${escH((dsp.package_codes || []).join(', '))})</div>
+      <div class="grid">
+        <div class="field"><label>Physical Counted Received Rolls *</label><input id="fv2GrnRecv" type="number" min="0" step="1" value="${dsp.dispatched_rolls}" /></div>
+        <div class="field"><label>Counted By</label><input id="fv2GrnBy" value="${escH(window.currentUser?.display || window.currentUser?.username || '')}" /></div>
+        <div class="field"><label>Received From (Driver/Carrier)</label><input id="fv2GrnFrom" value="${escH(dsp.receiver_name || dsp.driver_name || '')}" /></div>
+        <div class="field"><label>Variance Reason (Required if qty differs)</label><input id="fv2GrnVarReason" placeholder="Leave blank if exact match" /></div>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button type="button" class="btn green" onclick="SpgsFactoryV2UI.confirmGrn('${dsp.id}')">✓ Post Partial GRN & Download PDF</button>
+      </div>`;
+    document.getElementById('fv2ActionModal').classList.add('show');
+  }
+
+  async function confirmGrn(dispatchId) {
+    try {
+      const grn = await F().recordPartialGrn(dispatchId, {
+        receivedRolls: Number(document.getElementById('fv2GrnRecv')?.value || 0),
+        countedBy: document.getElementById('fv2GrnBy')?.value || '',
+        receivedFrom: document.getElementById('fv2GrnFrom')?.value || '',
+        varianceReason: document.getElementById('fv2GrnVarReason')?.value || '',
+      });
+      window.closeModal?.('fv2ActionModal');
+      notify(`GRN ${grn.grn_no} posted!`);
+      F().downloadFactoryGrnPdf(grn.id);
+      render();
+    } catch (e) {
+      notify(e.message || String(e));
+    }
+  }
+
+  function printRollLabelPrompt(jobId) {
+    const job = F().state.jobs.find((j) => j.id === jobId);
+    if (!job) return;
+    const copies = prompt(`How many Roll Description Labels to print for ${job.job_no}?`, '1');
+    if (copies === null) return;
+    F().printRollDescriptionLabel(job, Math.max(1, parseInt(copies, 10) || 1));
+  }
+
+  /* -------------------------------------------------------------------------
+   * Hook into SPGS showView & applyUserAccess
+   * ------------------------------------------------------------------------- */
+  function wireAppHooks() {
+    ensureShellMounted();
+
+    const baseAccess = window.applyUserAccess;
+    window.applyUserAccess = function () {
+      const res = baseAccess?.apply(this, arguments);
+      ensureShellMounted();
+      const nav = document.querySelector('.navbtn[data-view="factoryv2"]');
+      if (nav) nav.style.display = F()?.canAccessFactoryV2() ? 'inline-block' : 'none';
+      return res;
+    };
+
+    const baseShow = window.showView;
+    window.showView = function (id) {
+      const res = baseShow?.apply(this, arguments);
+      if (id === 'factoryv2') {
+        ensureShellMounted();
+        F().syncAll(!F().state.loaded).then(() => render()).catch((e) => notify(e.message || String(e)));
+      }
+      return res;
+    };
+    try { showView = window.showView; } catch (_) {}
+
+    window.addEventListener('spgs-factory-v2-updated', () => {
+      if (document.getElementById('factoryv2')?.classList.contains('active')) {
+        render();
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', wireAppHooks);
+  } else {
+    wireAppHooks();
+  }
+
+  window.SpgsFactoryV2UI = {
+    render,
+    refresh: (full = false) => F().syncAll(full).then(() => { render(); notify('Factory V2 synced'); }).catch((e) => notify(e.message)),
+    setSubtab: (t) => { ui.subtab = t; render(); },
+    setSearch: (v) => { ui.search = v; render(); },
+    setStatusFilter: (v) => { ui.statusFilter = v; render(); },
+    setSort: (v) => { ui.sortBy = v; render(); },
+    setJbrStatusFilter: (v) => { ui.jbrStatusFilter = v; render(); },
+    selectSlitterJob: (id) => { ui.selectedSlitterJobId = id; render(); },
+    selectPackingJob: (id) => { ui.selectedPackingJobId = id; render(); },
+    selectDispatchJob: (id) => { ui.selectedDispatchJobId = id; render(); },
+    jumpTo: (subtab, jobId) => {
+      ui.subtab = subtab;
+      if (subtab === 'slitter') ui.selectedSlitterJobId = jobId;
+      if (subtab === 'packing') ui.selectedPackingJobId = jobId;
+      if (subtab === 'dispatch') ui.selectedDispatchJobId = jobId;
+      render();
+    },
+    openNewJobModal,
+    applyItemPrefill,
+    updateNewJobPreview,
+    submitNewJob,
+    openStartFlatbedModal,
+    confirmStartFlatbed,
+    openFinishFlatbedModal,
+    previewFlatbedFinish,
+    confirmFinishFlatbed,
+    openReserveJbrModal,
+    confirmReserveJbr,
+    releaseJbr,
+    reprintSfLabel: (id) => { const sf = F().state.semiJbrs.find((x) => x.id === id); if (sf) F().printSemiJbrLabel(sf); },
+    reprintPkgLabel: (id) => { const p = F().state.packages.find((x) => x.id === id); const j = F().state.jobs.find((x) => x.id === p?.job_id); if (p) F().printPackageLabel(p, j); },
+    openStartSlitterModal,
+    confirmStartSlitter,
+    openFinishSlitterModal,
+    confirmFinishSlitter,
+    submitPackingCount,
+    submitCreatePackage,
+    clearSignature,
+    submitPartialDispatch,
+    openCloseJobModal,
+    confirmCloseJob,
+    openGrnModal,
+    confirmGrn,
+    printRollLabelPrompt,
+  };
+})();
