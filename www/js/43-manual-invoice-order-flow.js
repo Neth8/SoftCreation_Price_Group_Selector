@@ -1750,7 +1750,7 @@ ${comp.key==='translanka'?`
   <img src="assets/icons/translankanexus.png" alt="Translanka Nexus" style="max-height:56pt;max-width:138pt;object-fit:contain;">
 </div>`:''}
       <div class="mi-company-header-mask">
-        <div class="mi-company-title" style="color:#000000;font-weight:700">${miEsc(comp.name)}</div>
+        <div class="mi-company-title" style="color:#000000;font-weight:700;${comp.key==='softcreation'?'border:0.8pt solid #333;padding:2pt 12pt;display:inline-block;margin-bottom:2pt;':''}">${miEsc(comp.name)}</div>
         <div class="mi-company-line">Address : ${miEsc(comp.address)}</div>
         <div class="mi-company-line">Tel : ${miEsc(comp.tel)}</div>
         <div class="mi-company-line mi-company-contact">
@@ -1764,10 +1764,14 @@ ${comp.key==='translanka'?`
         <span>Original</span>
       </div>
 
+      <div style="position:absolute;top:82pt;left:28pt;width:539pt;height:22pt;background:#ffffff;border:0.8pt solid #111111;z-index:9;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12pt;letter-spacing:0.6pt;color:#000000;">
+        ${inv.vatEnabled ? 'TAX INVOICE' : 'INVOICE'}
+      </div>
+
       <div class="mi-dyn-header" style="top:${headerTop}pt">
         <div class="mi-dyn-doc-row">
           <div><b>Date of Invoice</b><i>:</i><span>${miFmtDate(inv.invoiceDate)}</span></div>
-          <div><b>Invoice No</b><i>:</i><span>${miEsc(inv.invoiceNo||'')}</span></div>
+          <div><b>${inv.vatEnabled ? 'Tax Invoice No' : 'Invoice No'}</b><i>:</i><span>${miEsc(inv.invoiceNo||'')}</span></div>
         </div>
 
         <div class="mi-dyn-party-row" style="min-height:${partyH}pt">
@@ -1785,12 +1789,12 @@ ${comp.key==='translanka'?`
 
       <table class="mi-ex-table mi-ex-table-paged" style="top:${tableTop}pt">
         <colgroup>
-          <col style="width:26pt"><col style="width:82pt"><col style="width:245pt">
-          <col style="width:48pt"><col style="width:65pt"><col style="width:73pt">
+          <col style="width:26pt"><col style="width:82pt"><col style="width:241pt">
+          <col style="width:46pt"><col style="width:62pt"><col style="width:82pt">
         </colgroup>
         <thead><tr>
           <th>Ref</th><th>Item Code</th><th>Description of Good or Services</th>
-          <th>Quantity</th><th>Unit Price</th><th>Amount (Rs.)</th>
+          <th>Quantity</th><th>Unit Price</th><th>${inv.vatEnabled ? 'Amount Excl. VAT<br>(Rs.)' : 'Amount (Rs.)'}</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
@@ -1801,13 +1805,13 @@ ${comp.key==='translanka'?`
 
       ${isLast?`
         <div class="mi-ex-summary mi-ex-summary-paged ${(inv.vatEnabled||delivery>0)?'mi-summary-vat-on':''}" style="top:${summaryTop}pt">
-          <div class="mi-ex-sumrow"><div>Total Value of Supply</div><div class="v">${miMoney(subtotal)}</div></div>
-           ${inv.vatEnabled?`<div class="mi-ex-sumrow"><div>VAT 18%</div><div class="v">${miMoney(vat)}</div></div>`:''}
-           <div class="mi-ex-sumrow"><div>Delivery Charges</div><div class="v">${miMoney(delivery)}</div></div>
-           <div class="mi-ex-sumrow"><div>Total Amount</div><div class="v">${miMoney(total)}</div></div>
+          <div class="mi-ex-sumrow"><div>Total Value of Supply</div><div class="v"><b>${miMoney(subtotal)}</b></div></div>
+          <div class="mi-ex-sumrow"><div>Delivery Charges</div><div class="v"><b>${miMoney(delivery)}</b></div></div>
+          ${inv.vatEnabled?`<div class="mi-ex-sumrow"><div>VAT Amount (Total Value of Supply + Delivery @ 18%)</div><div class="v"><b>${miMoney(vat)}</b></div></div>`:''}
+          <div class="mi-ex-sumrow" style="font-weight:800"><div><b>${inv.vatEnabled ? 'Total Amount Including VAT' : 'Total Amount'}</b></div><div class="v"><b>${miMoney(total)}</b></div></div>
           ${paid>0?`<div class="mi-ex-sumrow"><div>Advance Paid</div><div class="v">${miMoney(paid)}</div></div><div class="mi-ex-sumrow"><div>Balance Payment</div><div class="v">${miMoney(bal)}</div></div>`:''}
           <div class="mi-ex-words">Total Amount In Words : ${miAmountWords(total)}</div>
-          <div class="mi-ex-mode">Mode of Payment : ${miEsc(inv.paymentMode||'Cash / Card / Bank Transfer')}</div>
+          <div class="mi-ex-mode">Mode of Payment : ${miEsc(inv.paymentMode||'Cash')}</div>
         </div>
       `:''}
     </div>`;
