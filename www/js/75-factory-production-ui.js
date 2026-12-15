@@ -4,6 +4,7 @@
 
   const ui = {
     subtab: 'overview',
+    showLegacyProducts: false,
     search: '',
     statusFilter: 'open',
     sortBy: 'created_desc',
@@ -101,42 +102,71 @@
   }
 
   function ensureShellMounted() {
-    if (document.getElementById('factoryv2')) return;
     registerPermissions();
 
-    const nav = document.querySelector('.nav');
-    if (nav && !nav.querySelector('.navbtn[data-view="factoryv2"]')) {
-      const btn = document.createElement('button');
-      btn.className = 'navbtn';
-      btn.dataset.view = 'factoryv2';
-      btn.textContent = 'Factory V2';
-      btn.onclick = () => window.showView('factoryv2');
-      btn.style.display = F()?.canAccessFactoryV2() ? 'inline-block' : 'none';
-      const before =
-        nav.querySelector('.navbtn[data-view="productioncontrol"]') ||
-        nav.querySelector('.navbtn[data-view="production"]') ||
-        null;
-      nav.insertBefore(btn, before);
+    // Remove any separate Factory V2 nav button if present (now merged into Products + Stores/GRN)
+    const oldNav = document.querySelector('.navbtn[data-view="factoryv2"]');
+    if (oldNav) oldNav.remove();
+    const oldSec = document.getElementById('factoryv2');
+    if (oldSec) oldSec.remove();
+
+    // 1. Mount into existing Products tab (#productionproducts)
+    const prodSec = document.getElementById('productionproducts');
+    if (prodSec && !document.getElementById('fv2ProductsMount')) {
+      const titleBar = prodSec.querySelector('.panel-title');
+      if (titleBar && !document.getElementById('fv2LegacyToggleBtn')) {
+        const actionsWrap = document.createElement('div');
+        actionsWrap.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+        const syncBtn = document.createElement('button');
+        syncBtn.type = 'button';
+        syncBtn.className = 'btn sm';
+        syncBtn.style.cssText = 'background:#fff;color:#087f83';
+        syncBtn.textContent = '↻ Sync Factory';
+        syncBtn.onclick = () => window.SpgsFactoryV2UI.refresh(true);
+
+        const legBtn = document.createElement('button');
+        legBtn.id = 'fv2LegacyToggleBtn';
+        legBtn.type = 'button';
+        legBtn.className = 'btn sm';
+        legBtn.style.cssText = 'background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.45)';
+        legBtn.textContent = 'Old Jobs Archive';
+        legBtn.onclick = () => window.SpgsFactoryV2UI.toggleLegacyProducts();
+
+        actionsWrap.appendChild(syncBtn);
+        actionsWrap.appendChild(legBtn);
+        titleBar.appendChild(actionsWrap);
+      }
+
+      const body = prodSec.querySelector('.panel-body');
+      if (body) {
+        // Wrap existing legacy children inside a toggleable container
+        const legacyWrap = document.createElement('div');
+        legacyWrap.id = 'fv2LegacyProductsWrap';
+        legacyWrap.style.display = 'none';
+        while (body.firstChild) {
+          legacyWrap.appendChild(body.firstChild);
+        }
+
+        const mount = document.createElement('div');
+        mount.id = 'fv2ProductsMount';
+        mount.className = 'fv2-shell';
+
+        body.appendChild(mount);
+        body.appendChild(legacyWrap);
+      }
     }
 
-    const app = document.querySelector('.app');
-    if (app) {
-      const sec = document.createElement('section');
-      sec.id = 'factoryv2';
-      sec.className = 'view';
-      sec.innerHTML = `
-        <div class="panel">
-          <div class="panel-title">
-            <span>SoftCreation Factory Production System V2</span>
-            <div style="display:flex;gap:8px;align-items:center">
-              <button class="btn sm" style="background:#fff;color:#087f83" onclick="SpgsFactoryV2UI.refresh(true)">↻ Sync</button>
-            </div>
-          </div>
-          <div class="panel-body">
-            <div id="fv2Root" class="fv2-shell"></div>
-          </div>
-        </div>`;
-      app.appendChild(sec);
+    // 2. Mount Head Office Partial GRN into existing Stores / GRN tab (#stores)
+    const storesSec = document.getElementById('stores');
+    if (storesSec && !document.getElementById('fv2StoresGrnMount')) {
+      const body = storesSec.querySelector('.panel-body');
+      if (body) {
+        const grnMount = document.createElement('div');
+        grnMount.id = 'fv2StoresGrnMount';
+        grnMount.className = 'fv2-shell';
+        grnMount.style.marginBottom = '18px';
+        body.insertBefore(grnMount, body.firstChild);
+      }
     }
 
     // Inject modals
@@ -200,21 +230,37 @@
     if (f.hasFactoryPerm('factory_v2_slitter')) tabs.push({ id: 'slitter', label: 'Slitter Queue', count: slitterNeed.length });
     if (f.hasFactoryPerm('factory_v2_packing')) tabs.push({ id: 'packing', label: 'Packing & Packages', count: packingNeed.length });
     if (f.hasFactoryPerm('factory_v2_dispatch')) tabs.push({ id: 'dispatch', label: 'Partial Dispatch', count: readyDispatchJobs.length });
-    if (f.hasFactoryPerm('factory_v2_grn')) tabs.push({ id: 'grn', label: 'Head Office GRN', count: pendingGrns.length });
     return tabs;
   }
 
   /* -------------------------------------------------------------------------
-   * Main Renderer
+   * Main Renderer (Mounted inside Products & Stores / GRN tabs)
    * ------------------------------------------------------------------------- */
   function render() {
-    const root = document.getElementById('fv2Root');
-    if (!root || !F()) return;
+    ensureShellMounted();
+    if (!F()) return;
+    renderProductsWorkspace();
+    renderStoresGrnPanel();
+  }
+
+  function renderProductsWorkspace() {
+    const root = document.getElementById('fv2ProductsMount');
+    const legacyWrap = document.getElementById('fv2LegacyProductsWrap');
+    const legBtn = document.getElementById('fv2LegacyToggleBtn');
+    if (!root) return;
+
+    if (legacyWrap) legacyWrap.style.display = ui.showLegacyProducts ? 'block' : 'none';
+    root.style.display = ui.showLegacyProducts ? 'none' : 'flex';
+    if (legBtn) {
+      legBtn.textContent = ui.showLegacyProducts ? '← Back to New Production' : 'Old Jobs Archive';
+    }
+    if (ui.showLegacyProducts) return;
+
     const f = F();
     const s = f.state;
     const tabs = availableSubtabs();
     if (!tabs.length) {
-      root.innerHTML = '<div class="fv2-empty">No Factory V2 permissions assigned to your account.</div>';
+      root.innerHTML = '<div class="fv2-empty">No Factory Production permissions assigned to your account.</div>';
       return;
     }
     if (!tabs.some((t) => t.id === ui.subtab)) ui.subtab = tabs[0].id;
@@ -232,7 +278,6 @@
     else if (ui.subtab === 'slitter') bodyHtml = renderSlitter();
     else if (ui.subtab === 'packing') bodyHtml = renderPacking();
     else if (ui.subtab === 'dispatch') bodyHtml = renderDispatch();
-    else if (ui.subtab === 'grn') bodyHtml = renderGrn();
 
     root.innerHTML = `
       ${!f.canSeeCustomerDemand() ? '<div class="fv2-privacy-banner">🔒 Factory Floor View: Customer names, prices, and payment details are hidden. Work directly by Job ID, SKU Spec, and Target Qty.</div>' : ''}
@@ -241,7 +286,7 @@
         <div class="fv2-kpi"><small>Partially Dispatched</small><strong>${partialJobs.length}</strong><span>Still open for balance</span></div>
         <div class="fv2-kpi"><small>Ready to Dispatch</small><strong>${fmtN(readyRolls)}</strong><span>Packed rolls in Boxes/Crates</span></div>
         <div class="fv2-kpi"><small>Available Semi-JBRs</small><strong>${availSemiJbr}</strong><span>Reusable die-cut rolls</span></div>
-        <div class="fv2-kpi"><small>Pending GRNs</small><strong>${pendingGrnCount}</strong><span>Awaiting Head Office receipt</span></div>
+        <div class="fv2-kpi"><small>Pending GRNs</small><strong>${pendingGrnCount}</strong><span>In Stores / GRN tab</span></div>
       </div>
 
       <div class="fv2-subtabs">
@@ -261,6 +306,22 @@
     if (ui.subtab === 'dispatch') {
       setTimeout(initSignaturePad, 30);
     }
+  }
+
+  function renderStoresGrnPanel() {
+    const grnRoot = document.getElementById('fv2StoresGrnMount');
+    if (!grnRoot || !F()) return;
+    if (!F().hasFactoryPerm('factory_v2_grn')) {
+      grnRoot.innerHTML = '';
+      return;
+    }
+    grnRoot.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:4px">
+        <b style="font-size:15px;color:#087f83">Factory Partial Dispatches — Head Office GRN</b>
+        <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.refresh(true)">↻ Sync Factory GRNs</button>
+      </div>
+      ${renderGrn()}
+    `;
   }
 
   /* -------------------------------------------------------------------------
@@ -1463,15 +1524,13 @@
     window.applyUserAccess = function () {
       const res = baseAccess?.apply(this, arguments);
       ensureShellMounted();
-      const nav = document.querySelector('.navbtn[data-view="factoryv2"]');
-      if (nav) nav.style.display = F()?.canAccessFactoryV2() ? 'inline-block' : 'none';
       return res;
     };
 
     const baseShow = window.showView;
     window.showView = function (id) {
       const res = baseShow?.apply(this, arguments);
-      if (id === 'factoryv2') {
+      if (id === 'productionproducts' || id === 'stores') {
         ensureShellMounted();
         F().syncAll(!F().state.loaded).then(() => render()).catch((e) => notify(e.message || String(e)));
       }
@@ -1480,7 +1539,9 @@
     try { showView = window.showView; } catch (_) {}
 
     window.addEventListener('spgs-factory-v2-updated', () => {
-      if (document.getElementById('factoryv2')?.classList.contains('active')) {
+      const prodActive = document.getElementById('productionproducts')?.classList.contains('active');
+      const storesActive = document.getElementById('stores')?.classList.contains('active');
+      if (prodActive || storesActive) {
         render();
       }
     });
@@ -1494,7 +1555,14 @@
 
   window.SpgsFactoryV2UI = {
     render,
-    refresh: (full = false) => F().syncAll(full).then(() => { render(); notify('Factory V2 synced'); }).catch((e) => notify(e.message)),
+    toggleLegacyProducts: () => {
+      ui.showLegacyProducts = !ui.showLegacyProducts;
+      renderProductsWorkspace();
+      if (ui.showLegacyProducts && typeof window.renderProductionProducts === 'function') {
+        try { window.renderProductionProducts(); } catch (_) {}
+      }
+    },
+    refresh: (full = false) => F().syncAll(full).then(() => { render(); notify('Factory Production synced'); }).catch((e) => notify(e.message)),
     setSubtab: (t) => { ui.subtab = t; render(); },
     setSearch: (v) => { ui.search = v; render(); },
     setStatusFilter: (v) => { ui.statusFilter = v; render(); },
