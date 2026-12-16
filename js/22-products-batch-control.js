@@ -188,8 +188,11 @@
       }else if(active.length){
         actions.push('<span class="small">Production manage permission required</span>');
       }
+      const fv2ReadyRolls=Math.max(0,Number(window.fv2ReadyRollsForProduct?.(g)||0));
       if(canManage&&dispatchBalance>0){
         actions.push(`<button class="btn navy sm product-dispatch-btn-v1124" onclick="openProductDispatchV1124('${encodeURIComponent(g.key)}')">Dispatch ${money(dispatchBalance)}</button>`);
+      }else if(canManage&&fv2ReadyRolls>0){
+        actions.push(`<button class="btn navy sm product-dispatch-btn-v1124" onclick="SpgsFactoryV2UI.openProductFactoryDispatch('${encodeURIComponent(g.key)}')">Partial Dispatch ${money(fv2ReadyRolls)}</button>`);
       }
       if(!actions.length)actions.push(`<span class="tag">${esc(stageLabel)}</span>`);
 
