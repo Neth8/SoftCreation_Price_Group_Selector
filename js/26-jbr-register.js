@@ -284,7 +284,7 @@
         <label>Width (mm)<input type="number" min="0.01" step="any" value="${Number(r.width)||206}" oninput="jbrRunEditV1140(${i},'width',this.value)"></label>
         <div class="sc-jbr-readonly-v2026"><span>Die-Cut Length (m)</span><b id="jbrRunLength${i}V2026">${jbrRunFmtV1140(full)} m</b></div>
         <label>Machine Punch Count<input type="number" min="0" step="1" value="${r.count??''}" placeholder="Enter counter" oninput="jbrRunEditV1140(${i},'count',this.value)"></label>
-        <label>Use Now for Slitter (m)<input type="number" min="0" step="any" value="${r.slitNow??''}" placeholder="Full (${jbrRunFmtV1140(full)}m)" oninput="jbrRunEditV1140(${i},'slitNow',this.value)"></label>
+        <label>Use Now for Slitter (m)<div style="display:flex;gap:5px;align-items:center"><input type="number" min="0" step="any" value="${r.slitNow??''}" placeholder="Full (${jbrRunFmtV1140(full)}m)" oninput="jbrRunEditV1140(${i},'slitNow',this.value)"><button type="button" class="btn ghost sm" style="white-space:nowrap;padding:4px 7px;font-size:11px" title="Keep full die-cut roll in Semi stock for Slitter" onclick="jbrRunEditV1140(${i},'slitNow','0');jbrRunRenderV1140()">Keep Full Semi</button></div></label>
       </div>
       <div class="sc-jbr-entry-results-v2026">
         <div><span>Used for This Job</span><b id="jbrRunMeter${i}V2026">${jbrRunFmtV1140(used)} m</b></div>
@@ -440,6 +440,7 @@
             <input id="jbrProductKeyV1055" type="hidden">
 
             <div id="jbrBatchSummaryV1055" class="jbr-summary-v1055"></div>
+            <div id="ejFlatbedProgressHost"></div>
 
             <div id="jbrAddPaneV1055">
               <div class="jbr-entry-card-v1055">
@@ -696,6 +697,7 @@
         if(typeof audit==='function')audit('PRODUCT_JBR_REUSE_SLITTER',`${src.code} -> ${g.size}/${g.material} (${g.layout}) | ${cleanUse}m = ${calc.rolls} rolls | ${cleanLeft}m left`);
       }catch(_){}
       try{if(typeof window.jbrRefreshProductBalanceV1121==='function')await window.jbrRefreshProductBalanceV1121(g.key,true);}catch(_){}
+      try{await window.ejRefreshSemiCache?.(true);}catch(_){}
       try{renderProductionProducts();}catch(_){}
       await jbrRenderListV1055(g);
       toast(`✅ Sent ${cleanUse} m (${money(calc.rolls)} rolls) from ${src.code} to Slitter / Packing!`);
@@ -927,6 +929,7 @@
       jbrExistingAllocatedV1120=Math.max(0,Number(statsV1120?.actualCut||0));
       jbrCalcV1055();
       await jbrRenderSummaryV1055(g);
+      try{window.ejRenderFlatbedProgressInJbrModal?.(g,statsV1120);}catch(_){}
       try{
         const remList=await jbrLoadRemainingDieCutV2026(g);
         if(remList.length&&$('jbrViewToggleV1055')&&!$('jbrAddPaneV1055')?.hidden){
@@ -960,12 +963,13 @@
     const machineNote=`[JBR machine readings: shared feed ${jbrJobFeedV2026()} mm, ${jbrRunEntriesV1140.length} JBR(s), total processed ${machine.meters.toFixed(4)} m; original supply length not measured; Packing waste pending]`;
     const note=[userNote,machineNote].filter(Boolean).join('\n');
 
+    const hasSemiRemain=jbrRunEntriesV1140.some(r=>jbrRunRemainSingleV2026(r)>0.5);
     if(!(calc.jbrWidth>0))return toast('Enter JBR width');
-    if(!(calc.jbrLengthM>0))return toast('Enter JBR length');
+    if(!(calc.jbrLengthM>0)&&!hasSemiRemain)return toast('Enter JBR length');
     if(!(calc.labelWidth>0)||!(calc.labelHeight>0))return toast('Enter label width and height');
     if(!(calc.pcsPerRoll>0))return toast('Enter pieces per finished roll');
     if(!(calc.lanes>0))return toast('JBR width cannot produce even one lane for this label width');
-    if(!(calc.labelsPerLane>0))return toast('JBR length / pitch calculation is zero');
+    if(!(calc.labelsPerLane>0)&&!hasSemiRemain)return toast('JBR length / pitch calculation is zero');
     // Run-level quantity validated against combined jumbo capacity below.
 
     const runId='run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
@@ -1034,6 +1038,7 @@
         await window.jbrRefreshProductBalanceV1121(g.key,true);
       }
     }catch(e){console.error('JBR production balance refresh',e)}
+    try{await window.ejRefreshSemiCache?.(true);}catch(_){}
     try{renderProductionProducts()}catch(_){}
     try{openProductionProductDetailsV103(encodeURIComponent(g.key))}catch(_){}
     toast(`${savedRows.length} JBRs saved for run. Planned cut: ${money(actual)} rolls. Packing must verify physical output.`);

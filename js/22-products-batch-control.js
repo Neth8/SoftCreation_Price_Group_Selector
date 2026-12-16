@@ -125,11 +125,29 @@
     }
     const prodSortMode=$('productionProductsSortV2026')?.value||'added_desc';
     const groupCreatedTs=g=>(g.jobs||[]).reduce((m,r)=>Math.max(m,Date.parse(r?.createdAt||r?.date||0)||0),0);
-    const filtered=groups.filter(g=>(!material||g.material===material)&&(!q||[g.size,g.material,g.layout,g.pcs,g.unit,g.desc,...g.jobs.map(r=>r.customerName||''),...g.jobs.map(r=>r.piSerial||'')].join(' ').toLowerCase().includes(q))).filter(g=>(g.jobs||[]).some(r=>!window.pcIsArchivedProductionJobV1130?.(r)&&!['Dispatched','Received','GRN Closed'].includes(String(r.status||'')))).sort((a,b)=>{
+    const filtered=groups.filter(g=>(!material||g.material===material)&&(!q||[g.size,g.material,g.layout,g.pcs,g.unit,g.desc,...g.jobs.map(r=>r.customerName||''),...g.jobs.map(r=>r.piSerial||'')].join(' ').toLowerCase().includes(q))).filter(g=>{
+      if(window.ejProductHasOngoingWork?.(g))return true;
+      return (g.jobs||[]).some(r=>{
+        if(window.pcIsArchivedProductionJobV1130?.(r))return false;
+        const st=String(r.status||'');
+        if(!['Dispatched','Received','GRN Closed'].includes(st))return true;
+        // Partial dispatch persistence: keep card visible if dispatched qty is still less than requested qty
+        const reqQ=Math.max(0,Number(r.requestQty||0));
+        const dspQ=(r.dispatches||[]).reduce((s,d)=>s+Math.max(0,Number(d?.qty||0)),0) || Number(r.dispatch?.qty||0);
+        return reqQ>0 && dspQ>0 && dspQ < reqQ - 0.01;
+      });
+    }).sort((a,b)=>{
       if(prodSortMode==='updated_desc')return (b.latestUpdatedAt||0)-(a.latestUpdatedAt||0);
       if(prodSortMode==='added_asc')return groupCreatedTs(a)-groupCreatedTs(b);
       return groupCreatedTs(b)-groupCreatedTs(a);
     });
+
+    const pagerState=window.ejProductsPager||{page:1,size:12};
+    window.ejProductsPager=pagerState;
+    const pageSize=pagerState.size==='all'?Math.max(1,filtered.length):Math.max(6,Number(pagerState.size||12));
+    const totalPages=Math.max(1,Math.ceil(filtered.length/pageSize));
+    pagerState.page=Math.min(Math.max(1,Number(pagerState.page||1)),totalPages);
+    const pagedFiltered=pagerState.size==='all'?filtered:filtered.slice((pagerState.page-1)*pageSize,pagerState.page*pageSize);
 
     const stageQty=(g,statuses,finished=false)=>(g.jobs||[]).filter(r=>statuses.includes(String(r.status||'Requested'))).reduce((n,r)=>n+(finished?productionProductQtyV103(r,true):Math.max(0,Number(r.requestQty||0))),0);
     const totals=groups.reduce((a,g)=>{
@@ -150,7 +168,7 @@
     ].map(([k,v,n])=>`<div class="pp-kpi"><span>${k}</span><b>${money(v)}</b><div class="small">${n}</div></div>`).join('');
 
     const canManage=currentUser?.role==='admin'||hasPerm('production_manage');
-    grid.innerHTML=filtered.length?filtered.map(g=>{
+    grid.innerHTML=pagedFiltered.length?pagedFiltered.map(g=>{
       const active=activeJobsForGroupV1038(g);
       const requestedQty=stageQty(g,['Requested']);
       const plannedQty=stageQty(g,['Approved','Planned']);
@@ -167,6 +185,8 @@
         const dispatched=(r?.dispatches||[]).reduce((s,d)=>s+Math.max(0,Number(d?.qty||0)),0);
         return n+Math.max(0,produced-dispatched);
       },0);
+      const extraInfo=window.ejGetProductExtraInfo?.(g)||{isExtraJbr:false};
+      const semiInfo=window.ejGetProductSemiInfo?.(g)||{showViewSemi:false,semiCount:0};
       const latest=g.latestUpdatedAt?new Date(g.latestUpdatedAt).toLocaleString():'-';
       const stageLabel=dispatchBalance>0 && productionQty>0
         ? 'Production active • Partial dispatch ready'
@@ -188,11 +208,11 @@
       }else if(active.length){
         actions.push('<span class="small">Production manage permission required</span>');
       }
-      const fv2ReadyRolls=Math.max(0,Number(window.fv2ReadyRollsForProduct?.(g)||0));
+      if(canManage&&semiInfo.showViewSemi){
+        actions.push(`<button class="btn sm pp-semi-btn" onclick="window.ejOpenViewSemiModal('${encodeURIComponent(g.key)}')">View Semi${semiInfo.semiCount>0?` (${semiInfo.semiCount})`:''}</button>`);
+      }
       if(canManage&&dispatchBalance>0){
         actions.push(`<button class="btn navy sm product-dispatch-btn-v1124" onclick="openProductDispatchV1124('${encodeURIComponent(g.key)}')">Dispatch ${money(dispatchBalance)}</button>`);
-      }else if(canManage&&fv2ReadyRolls>0){
-        actions.push(`<button class="btn navy sm product-dispatch-btn-v1124" onclick="SpgsFactoryV2UI.openProductFactoryDispatch('${encodeURIComponent(g.key)}')">Partial Dispatch ${money(fv2ReadyRolls)}</button>`);
       }
       if(!actions.length)actions.push(`<span class="tag">${esc(stageLabel)}</span>`);
 
@@ -200,11 +220,22 @@
         ? `<b class="pp-overcut-v1128">JBR Cut ${money(jbrCut)} • +${money(excessCut)} extra output / stock</b>`
         : `JBR Cut <b>${money(jbrCut)}</b> • Still to cut against requests <b>${money(remainingAgainstRequest)}</b>`;
 
-      return `<div class="pp-card ${dispatchBalance>0?'dispatch-ready-v1124':''}" data-product-key="${esc(g.key)}">
+      const extraBanner=extraInfo.isExtraJbr
+        ? `<div class="pp-extra-jbr-banner">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span class="pp-extra-jbr-badge">⚡ Die-Cut Extra JBR Stock • ${extraInfo.totalJbrQty} JBR${extraInfo.totalJbrQty===1?'':'s'}</span>
+              <span>Est. <b>~${money(extraInfo.totalEstRolls)}</b> rolls${extraInfo.flatbedFinished?' • <b>Flatbed Done</b>':''}</span>
+            </div>
+            <button type="button" class="btn sm pp-note-btn" onclick="window.ejOpenExtraNoteModal('${encodeURIComponent(g.key)}')">View Note</button>
+          </div>`
+        : '';
+
+      return `<div class="pp-card ${dispatchBalance>0?'dispatch-ready-v1124':''} ${extraInfo.isExtraJbr?'pp-card-extra-jbr':''}" data-product-key="${esc(g.key)}">
         <div class="pp-card-head">
           <div><div class="pp-card-title">${esc(g.size)}</div><div class="pp-spec">${esc(g.material)} • ${esc(g.layout)} • ${money(g.pcs)} pcs / ${esc(g.unit==='Rolls'?'roll':g.unit)}</div></div>
           <span class="tag ${dispatchBalance>0?'dispatch-ready-tag-v1124':''}">${esc(stageLabel)}</span>
         </div>
+        ${extraBanner}
         <div class="pp-flow-v1128">
           <div class="pp-flow-stage requested ${requestedQty>0?'active':''}"><span>1. Requested</span><b>${money(requestedQty)}</b><small>current jobs only</small></div>
           <div class="pp-flow-arrow-v1128">→</div>
@@ -217,10 +248,41 @@
           <div class="pp-flow-stage logistics ${logisticsQty>0?'active':''}"><span>5. Logistics</span><b>${money(logisticsQty)}</b><small>dispatched / received</small></div>
         </div>
         <div class="pp-cut-strip-v1128"><span>Total requested across jobs <b>${money(totalRequested)}</b></span><span>${cutNote}</span>${dispatchBalance>0?`<span>Dispatch balance <b>${money(dispatchBalance)}</b></span>`:''}</div>
-        <div class="pp-source-jobs-v20261109" style="margin:9px 0;padding:10px;border-radius:9px;background:rgba(10,100,120,.06)"><b style="font-size:12px">Production Orders (${g.jobs.length})</b><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">${g.jobs.map(r=>`<span class="tag" style="font-size:11px;display:inline-flex;align-items:center;gap:6px"><b>${esc(r.orderNo||'Unnumbered')}</b> · ${esc(r.status||'Unknown')} · ${money(r.requestQty||0)} ${esc(r.unit||g.unit||'rolls')} <button type="button" class="btn sm" style="padding:1px 6px;font-size:10px;background:#087f83;color:#fff;border:none;cursor:pointer" onclick="event.stopPropagation();window.openProdOrderPrintModal('${esc(r.id)}')">Print Label</button></span>`).join('')}</div>${productionQty>0&&dispatchBalance>0?'<div class="small" style="margin-top:6px">Other jobs remain in production; dispatch is available only for completed, QC-approved packed stock.</div>':''}</div>
+        <div class="pp-source-jobs-v20261109" style="margin:9px 0;padding:10px;border-radius:9px;background:rgba(10,100,120,.06)"><b style="font-size:12px">Production Orders (${g.jobs.length})</b><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:7px">${g.jobs.map(r=>`<span class="tag" style="font-size:11px;display:inline-flex;align-items:center;gap:6px"><b>${esc(r.orderNo||'Unnumbered')}</b> · ${esc(r.status||'Unknown')} · ${money(r.requestQty||0)} ${esc(r.unit||g.unit||'rolls')}${r.productionMode==='extra_jbr_stock'?` · <b style="color:#7c3aed">Extra ${r.extraJbrQty||0} JBR</b>`:''} <button type="button" class="btn sm" style="padding:1px 6px;font-size:10px;background:#087f83;color:#fff;border:none;cursor:pointer" onclick="event.stopPropagation();window.openProdOrderPrintModal('${esc(r.id)}')">Print Label</button></span>`).join('')}</div>${productionQty>0&&dispatchBalance>0?'<div class="small" style="margin-top:6px">Other jobs remain in production; dispatch is available only for completed, QC-approved packed stock.</div>':''}</div>
         <div class="pp-card-foot"><div class="pp-mini">Each job is counted in one current stage only • ${g.totalJobs} total job${g.totalJobs===1?'':'s'} • Latest: ${esc(latest)}</div>${actions.join('')}</div>
       </div>`;
     }).join(''):'<div class="empty" style="grid-column:1/-1">No matching production products.</div>';
+
+    let pagerEl=document.getElementById('productsPagerBarV2026');
+    if(!pagerEl&&grid.parentElement){
+      pagerEl=document.createElement('div');
+      pagerEl.id='productsPagerBarV2026';
+      grid.insertAdjacentElement('afterend',pagerEl);
+    }
+    if(pagerEl){
+      if(filtered.length>0){
+        const startIdx=pagerState.size==='all'?1:(pagerState.page-1)*pageSize+1;
+        const endIdx=pagerState.size==='all'?filtered.length:Math.min(filtered.length,pagerState.page*pageSize);
+        pagerEl.innerHTML=`<div class="ej-pager-bar">
+          <div>Showing <b>${startIdx}–${endIdx}</b> of <b>${filtered.length}</b> active product${filtered.length===1?'':'s'}</div>
+          <div class="ej-pager-controls">
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px">Show
+              <select style="padding:4px 8px;border-radius:8px;border:1px solid #cbd5e1" onchange="window.ejSetProductsPageSize(this.value)">
+                <option value="12" ${String(pagerState.size)==='12'?'selected':''}>12</option>
+                <option value="24" ${String(pagerState.size)==='24'?'selected':''}>24</option>
+                <option value="48" ${String(pagerState.size)==='48'?'selected':''}>48</option>
+                <option value="all" ${String(pagerState.size)==='all'?'selected':''}>All</option>
+              </select>
+            </label>
+            <button type="button" class="btn ghost sm" ${pagerState.page<=1?'disabled':''} onclick="window.ejSetProductsPage(${pagerState.page-1})">← Prev</button>
+            <span>Page <b>${pagerState.page}</b> / ${totalPages}</span>
+            <button type="button" class="btn ghost sm" ${pagerState.page>=totalPages?'disabled':''} onclick="window.ejSetProductsPage(${pagerState.page+1})">Next →</button>
+          </div>
+        </div>`;
+      }else{
+        pagerEl.innerHTML='';
+      }
+    }
   }
 
   window.renderProductionProducts=renderGroupedFactoryProductsV1038;
