@@ -4,7 +4,7 @@
 
   const SUPA_URL = 'https://qyxgamverzdmhtvezbft.supabase.co/rest/v1';
   const WORKSPACE = 'softcreation_main';
-  const JBR_TABLE = 'spgs_jbr_records';
+  const JBR_TABLE = 'spgs_product_jbrs';
 
   const draftPlans = new Map(); // itemKey -> { productionMode, jbrQty, estRolls, widthMm, lengthM, gapMm, note }
   let semiCacheAll = [];
@@ -32,11 +32,13 @@
   }
 
   function getKey() {
-    return (
-      localStorage.getItem('spgs_supabase_browser_key_v1') ||
-      window.SPGS_SUPABASE_ANON_KEY ||
-      'sb_publishable_4XEww63kZBPmcxBUbjA6rA_ZqA720UA'
-    ).trim();
+    let k = (localStorage.getItem('spgs_supabase_browser_key_v1') || '').trim();
+    if (!k || k.indexOf('eyJ') === -1) {
+      k =
+        window.SPGS_SUPABASE_ANON_KEY ||
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF5eGdhbXZlcnpkbWh0dmV6YmZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njc4NjUwMDgsImV4cCI6MjA4MzQ0MTAwOH0.HQhMiD8DwMHMoHj0JtVIXCXhJArfiNnwMfz3a8Z5jyk';
+    }
+    return k.trim();
   }
 
   function supaHeaders(extra = {}) {

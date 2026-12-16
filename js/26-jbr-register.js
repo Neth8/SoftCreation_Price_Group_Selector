@@ -369,18 +369,58 @@
     }finally{clearTimeout(timer)}
   }
 
+  function jbrInvalidateCacheV1156(productKey){
+    const prefix=String(productKey||'').trim();
+    if(!prefix)return;
+    for(const k of [...jbrCloudCacheV1055.keys()]){
+      if(k===prefix||k.startsWith(prefix+'::'))jbrCloudCacheV1055.delete(k);
+    }
+  }
+
+  function jbrActiveJobIdsV1156(cleanKey){
+    const g=jbrGroupV1055(encodeURIComponent(cleanKey));
+    const ids=new Set();
+    let earliestTs=Infinity;
+    if(g&&Array.isArray(g.jobs)){
+      g.jobs.forEach(r=>{
+        if(!r||!r.id)return;
+        if(window.pcIsArchivedProductionJobV1130?.(r))return;
+        const st=String(r.status||'');
+        if(['Dispatched','Received','GRN Closed'].includes(st))return;
+        ids.add(String(r.id));
+        if(r.parentRequestId)ids.add(String(r.parentRequestId));
+        const ts=Date.parse(r.createdAt||r.date||'');
+        if(Number.isFinite(ts)&&ts<earliestTs)earliestTs=ts;
+      });
+    }
+    return {ids,earliestTs};
+  }
+
   async function jbrLoadV1055(productKey,force=false){
     const cleanKey=String(productKey||'').trim();
     if(!cleanKey)return [];
-    if(!force && jbrCloudCacheV1055.has(cleanKey))return jbrCloudCacheV1055.get(cleanKey);
+    const {ids:activeIds,earliestTs}=jbrActiveJobIdsV1156(cleanKey);
+    const cacheKey=activeIds.size?`${cleanKey}::${[...activeIds].sort().join(',')}`:cleanKey;
+    if(!force && jbrCloudCacheV1055.has(cacheKey))return jbrCloudCacheV1055.get(cacheKey);
     const rows=await jbrFetchV1055(
       `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&product_key=eq.${encodeURIComponent(cleanKey)}&order=created_at.desc&select=*`
     );
-    // Strict validation: ONLY accept rows whose product_key strictly matches cleanKey and is not empty
+    // Strict validation: product_key must match AND JBR must belong to the current active job(s),
+    // preventing old JBRs from completed/dispatched previous jobs from polluting a new job.
     const data=(Array.isArray(rows)?rows:[])
-      .filter(r => r && r.product_key && String(r.product_key).trim() === cleanKey)
+      .filter(r => {
+        if(!r || !r.product_key || String(r.product_key).trim() !== cleanKey) return false;
+        if(activeIds.size === 0) return true;
+        const srcIds=Array.isArray(r.source_job_ids)?r.source_job_ids.map(x=>String(x)):[];
+        if(srcIds.length>0){
+          return srcIds.some(id=>activeIds.has(id));
+        }
+        // Fallback for legacy rows without source_job_ids: only include if created on/after active job
+        const rowTs=Date.parse(r.created_at||'');
+        return Number.isFinite(earliestTs) && Number.isFinite(rowTs) && rowTs >= (earliestTs - 60000);
+      })
       .map(jbrRowToUiV1055);
-    jbrCloudCacheV1055.set(cleanKey,data);
+    jbrCloudCacheV1055.set(cacheKey,data);
     return data;
   }
 
@@ -691,8 +731,8 @@
         method:'POST',headers:{'Content-Type':'application/json','Prefer':'return=representation'},
         body:JSON.stringify(payload)
       });
-      jbrCloudCacheV1055.delete(g.key);
-      if(src.productKey)jbrCloudCacheV1055.delete(src.productKey);
+      jbrInvalidateCacheV1156(g.key);
+      if(src.productKey)jbrInvalidateCacheV1156(src.productKey);
       try{
         if(typeof audit==='function')audit('PRODUCT_JBR_REUSE_SLITTER',`${src.code} -> ${g.size}/${g.material} (${g.layout}) | ${cleanUse}m = ${calc.rolls} rolls | ${cleanLeft}m left`);
       }catch(_){}
@@ -779,7 +819,7 @@
           body:JSON.stringify({remaining_length_m:cleanRem,updated_at:new Date().toISOString()})
         }
       );
-      jbrCloudCacheV1055.delete(g.key);
+      jbrInvalidateCacheV1156(g.key);
       await jbrRenderListV1055(g);
       toast(cleanRem>0?`✅ ${row.code} remaining die-cut set to ${cleanRem} m for Slitter`:`${row.code} remaining meters cleared`);
     }catch(e){toast(`Update failed: ${e.message}`)}
@@ -1022,11 +1062,11 @@
       }
     }catch(e){
       console.error(e);
-      jbrCloudCacheV1055.delete(g.key);
+      jbrInvalidateCacheV1156(g.key);
       return toast(`JBR run partially/fully failed: ${savedRows.length}/${perJbr.length} saved. Review View JBRs before retrying. ${e.message}`);
     }finally{jbrSaveBusyOct24=false;}
     const saved=savedRows[0];
-    jbrCloudCacheV1055.delete(g.key);
+    jbrInvalidateCacheV1156(g.key);
     const ui=jbrRowToUiV1055(saved);
     try{
       if(typeof audit==='function')audit('PRODUCT_JBR_IN',`${ui.code} | ${g.size}/${g.material} | ${ui.jbrWidth}mm x ${ui.jbrLengthM}m | cut ${actual} rolls`);
@@ -1056,7 +1096,7 @@
         `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&id=eq.${encodeURIComponent(id)}`,
         {method:'DELETE',headers:{'Prefer':'return=minimal'}}
       );
-      jbrCloudCacheV1055.delete(g.key);
+      jbrInvalidateCacheV1156(g.key);
       await jbrRenderListV1055(g);
       try{
         if(typeof window.jbrRefreshProductBalanceV1121==='function'){
