@@ -452,6 +452,132 @@ html[data-theme="dark"] .fv2-calc-preview {
   color: #99f6e4 !important;
 }
 
+/* Progress Bar & 6-Step Visual Flow (UI Reference 07 / 09) */
+.fv2-progress-wrap {
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.fv2-progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 6px;
+}
+.fv2-progress-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+  position: relative;
+}
+.fv2-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #087f83, #10b981);
+  transition: width 0.25s ease;
+}
+.fv2-flow-steps {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.fv2-flow-step {
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 7px 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+}
+.fv2-flow-step b {
+  display: block;
+  font-size: 10px;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+.fv2-flow-step.done {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+.fv2-flow-step.active {
+  background: #ecfeff;
+  border-color: #087f83;
+  color: #087f83;
+  box-shadow: 0 2px 8px rgba(8, 127, 131, 0.15);
+}
+
+/* Visual Label Preview Cards (UI Reference 07) */
+.fv2-label-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.fv2-label-preview {
+  background: #ffffff;
+  border: 1.5px solid #0f172a;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 11px;
+  color: #0f172a;
+}
+.fv2-label-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #cbd5e1;
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+  font-weight: 900;
+}
+.fv2-label-qr-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid #0f172a;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 900;
+  background: #f8fafc;
+}
+
+html[data-theme="dark"] .fv2-progress-wrap,
+html[data-theme="dark"] .fv2-flow-step {
+  background: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #cbd5e1 !important;
+}
+html[data-theme="dark"] .fv2-progress-head {
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] .fv2-flow-step.done {
+  background: rgba(22, 101, 52, 0.35) !important;
+  border-color: #22c55e !important;
+  color: #86efac !important;
+}
+html[data-theme="dark"] .fv2-flow-step.active {
+  background: rgba(8, 127, 131, 0.35) !important;
+  border-color: #14b8a6 !important;
+  color: #5eead4 !important;
+}
+html[data-theme="dark"] .fv2-label-preview {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
 @media (max-width: 720px) {
   .fv2-grid {
     grid-template-columns: 1fr;
@@ -459,7 +585,21 @@ html[data-theme="dark"] .fv2-calc-preview {
   .fv2-stage-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .fv2-flow-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fv2-label-preview-grid {
+    grid-template-columns: 1fr;
+  }
   .fv2-counters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fv2-subtab {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+  .fv2-actions .btn {
+    min-height: 40px;
+    font-size: 13px;
   }
 }

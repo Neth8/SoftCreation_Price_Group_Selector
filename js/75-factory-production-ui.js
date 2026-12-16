@@ -16,6 +16,7 @@
     activeProductKey: '',
     productModalTab: 'overview',
     selectedProductJobId: '',
+    autoEnsuringKeys: new Set(),
     selectedSlitterJobId: '',
     selectedPackingJobId: '',
     selectedDispatchJobId: '',
@@ -805,6 +806,20 @@
           </div>
           <div class="fv2-actions">
             <button type="button" class="btn green sm" onclick="SpgsFactoryV2UI.submitCreatePackage('${job.id}')">+ Create Package & Print QR</button>
+          </div>
+          <div class="fv2-label-preview-grid">
+            <div class="fv2-label-preview">
+              <div class="fv2-label-preview-head"><span>SoftCreation (Pvt) Ltd — Box/Crate Label</span><span class="fv2-label-qr-box">QR</span></div>
+              <div><b>BOX-${String(pkgs.length + 1).padStart(2, '0')}</b> • ${escH(job.size_label)} (${escH(job.layout)})</div>
+              <div>${fmtN(job.pcs_per_roll)} pcs/roll • <b>${fmtN(Math.min(25, unpackedAvail) || 0)} rolls</b> in pkg</div>
+              <div style="color:#475569">Job: ${escH(job.job_no)}</div>
+            </div>
+            <div class="fv2-label-preview">
+              <div class="fv2-label-preview-head"><span>Roll Description Label</span><span class="fv2-label-qr-box">BAR</span></div>
+              <div><b>${escH(job.size_label)} • ${escH(job.material)}</b></div>
+              <div>${escH(job.layout)} • ${fmtN(job.pcs_per_roll)} pcs/roll • ${fmtN(job.roll_length_m)} m</div>
+              <div style="color:#475569">Job: ${escH(job.job_no)}</div>
+            </div>
           </div>
           ${
             pkgs.length
@@ -1672,6 +1687,28 @@
     const totalTarget = Math.max(1, activeLegacy.reduce((n, r) => n + Math.max(0, Number(r.requestQty || 0)), 0));
 
     if (!openJobs.length) {
+      if (f.state.loaded && !ui.autoEnsuringKeys.has(g.key)) {
+        ui.autoEnsuringKeys.add(g.key);
+        f.createFactoryJob({
+          itemKey: g.key,
+          sourceLegacyProdId: activeLegacy[0]?.id || null,
+          description: g.desc || 'ELP',
+          sizeLabel: g.size,
+          material: g.material,
+          layout: g.layout,
+          pcsPerRoll: g.pcs,
+          unit: g.unit || 'Rolls',
+          targetQty: totalTarget,
+          productionMode: 'mode_a_exact',
+          extraJbrCount: 0,
+        })
+          .then((job) => {
+            ui.selectedProductJobId = job.id;
+            refreshOpenProductFactoryRoot();
+          })
+          .catch((err) => console.warn('Auto factory job creation skipped:', err));
+        return `<div class="fv2-card" style="margin-top:14px"><div class="fv2-spec-sub">Loading Factory Workflow (Flatbed • Semi-JBR • Slitter • Packing • Partial Dispatch)...</div></div>`;
+      }
       return `
         <div class="fv2-card" style="margin-top:16px;border-color:rgba(8,127,131,.35)">
           <div class="fv2-card-head">
@@ -1749,6 +1786,16 @@
       tabBody = renderDispatch();
     }
 
+    const tgt = Math.max(1, Number(job.target_qty || 1));
+    const dspRolls = Math.max(0, Number(job.dispatched_rolls || 0));
+    const pckRolls = Math.max(0, Number(job.packed_rolls || 0));
+    const dspPct = Math.min(100, Math.round((dspRolls / tgt) * 100));
+    const pckPct = Math.min(100, Math.round((pckRolls / tgt) * 100));
+    const fbDone = job.flatbed_status === 'completed' || job.flatbed_status === 'not_required';
+    const slDone = job.slitter_status === 'completed';
+    const pkDone = pckRolls >= tgt;
+    const dpDone = dspRolls >= tgt;
+
     return `
       <div style="border-top:2px solid rgba(8,127,131,.25);padding-top:14px;margin-top:8px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -1757,6 +1804,21 @@
             ${openJobs.length > 1 ? `<select class="fv2-select" onchange="SpgsFactoryV2UI.selectProductJob(this.value)">${openJobs.map((j) => `<option value="${j.id}" ${j.id === job.id ? 'selected' : ''}>${escH(j.job_no)} (Target ${fmtN(j.target_qty)})</option>`).join('')}</select>` : ''}
           </div>
           <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.refresh(true)">↻ Sync</button>
+        </div>
+        <div class="fv2-progress-wrap">
+          <div class="fv2-progress-head">
+            <span>Dispatch Progress: ${fmtN(dspRolls)} / ${fmtN(tgt)} Rolls (${dspPct}%)</span>
+            <span>Packed: ${fmtN(pckRolls)} Rolls (${pckPct}%) • Remaining: ${fmtN(balance)}</span>
+          </div>
+          <div class="fv2-progress-bar"><div class="fv2-progress-fill" style="width:${dspPct}%"></div></div>
+        </div>
+        <div class="fv2-flow-steps">
+          <div class="fv2-flow-step done" onclick="SpgsFactoryV2UI.setProductModalTab('overview')"><b>1. Job</b>Active</div>
+          <div class="fv2-flow-step ${fbDone ? 'done' : ui.productModalTab === 'flatbed' ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('flatbed')"><b>2. Flatbed</b>${fbDone ? 'Done / Reused' : 'Die-Cut'}</div>
+          <div class="fv2-flow-step ${slDone ? 'done' : ui.productModalTab === 'slitter' ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('slitter')"><b>3. Slitter</b>${slDone ? 'Done' : 'Slit JBR'}</div>
+          <div class="fv2-flow-step ${pkDone ? 'done' : ui.productModalTab === 'packing' ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('packing')"><b>4. Packing</b>${fmtN(pckRolls)} Packed</div>
+          <div class="fv2-flow-step ${dpDone ? 'done' : dspRolls > 0 || ui.productModalTab === 'dispatch' ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('dispatch')"><b>5. Dispatch</b>${fmtN(dspRolls)} Sent</div>
+          <div class="fv2-flow-step ${job.job_status === 'total_job_done' ? 'done' : ''}" onclick="SpgsFactoryV2UI.openCloseJobModal('${job.id}')"><b>6. Done</b>${job.job_status === 'total_job_done' ? 'Closed' : 'Close → GRN'}</div>
         </div>
         <div class="fv2-subtabs" style="margin-bottom:12px">
           ${tabs.map((t) => `<button type="button" class="fv2-subtab ${ui.productModalTab === t.id ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('${t.id}')">${escH(t.label)}</button>`).join('')}
