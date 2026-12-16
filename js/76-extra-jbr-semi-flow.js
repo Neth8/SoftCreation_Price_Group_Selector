@@ -229,24 +229,13 @@
       <div class="notice" style="margin-bottom:10px">
         Enter the <b>number of JBRs</b> to die-cut for this batch. This request will route to <b>Manager Approval</b>, and the Products card will highlight with a special outline, badge, and note for Flatbed & Slitter.
       </div>
-      <div class="grid">
-        <div class="field">
-          <label>No. of JBRs to Use *</label>
-          <input id="pcPopupJbrQty" type="number" min="1" step="1" value="${suggestedJbrs}" oninput="window.ejUpdatePopupEstimate()">
-        </div>
-        <div class="field">
-          <label>Standard JBR Width (mm)</label>
-          <input id="pcPopupJbrWidth" type="number" min="20" step="1" value="${defaultW}" oninput="window.ejUpdatePopupEstimate()">
-        </div>
-        <div class="field">
-          <label>Standard JBR Length (m)</label>
-          <input id="pcPopupJbrLen" type="number" min="50" step="10" value="${defaultL}" oninput="window.ejUpdatePopupEstimate()">
-        </div>
-        <div class="field">
-          <label>Label Gap (mm)</label>
-          <input id="pcPopupJbrGap" type="number" min="0" step="0.5" value="${defaultGap}" oninput="window.ejUpdatePopupEstimate()">
-        </div>
+      <div class="field full">
+        <label>No. of JBRs to Use *</label>
+        <input id="pcPopupJbrQty" type="number" min="1" step="1" value="${suggestedJbrs}" oninput="window.ejUpdatePopupEstimate()">
       </div>
+      <input id="pcPopupJbrWidth" type="hidden" value="${defaultW}">
+      <input id="pcPopupJbrLen" type="hidden" value="${defaultL}">
+      <input id="pcPopupJbrGap" type="hidden" value="${defaultGap}">
       <div id="pcPopupEstBox" class="ej-est-box"></div>
       <div class="field full">
         <label>Note for Manager & Flatbed Operator *</label>
@@ -808,24 +797,13 @@
       <div class="notice" style="margin-bottom:10px">
         This request will appear in <b>Production Control → Extra JBR Requests</b> for Manager Approval. Once approved, Flatbed can JBR In & semi-finish these JBRs for Slitter.
       </div>
-      <div class="grid">
-        <div class="field">
-          <label>Extra JBR Qty Needed *</label>
-          <input id="ejReqJbrQty" type="number" min="1" step="1" value="2" oninput="window.ejUpdateReqExtraEst()">
-        </div>
-        <div class="field">
-          <label>JBR Width (mm)</label>
-          <input id="ejReqJbrWidth" type="number" min="20" step="1" value="206" oninput="window.ejUpdateReqExtraEst()">
-        </div>
-        <div class="field">
-          <label>JBR Length (m)</label>
-          <input id="ejReqJbrLen" type="number" min="50" step="10" value="1500" oninput="window.ejUpdateReqExtraEst()">
-        </div>
-        <div class="field">
-          <label>Gap (mm)</label>
-          <input id="ejReqJbrGap" type="number" min="0" step="0.5" value="3" oninput="window.ejUpdateReqExtraEst()">
-        </div>
+      <div class="field full">
+        <label>Extra JBR Qty Needed *</label>
+        <input id="ejReqJbrQty" type="number" min="1" step="1" value="2" oninput="window.ejUpdateReqExtraEst()">
       </div>
+      <input id="ejReqJbrWidth" type="hidden" value="206">
+      <input id="ejReqJbrLen" type="hidden" value="1500">
+      <input id="ejReqJbrGap" type="hidden" value="3">
       <div id="ejReqEstBox" class="ej-est-box"></div>
       <div class="field full">
         <label>Reason / Note for Manager *</label>
