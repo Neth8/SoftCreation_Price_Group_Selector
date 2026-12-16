@@ -591,12 +591,12 @@
   /* -------------------------------------------------------------------------
    * SUB-TAB 4: SLITTER QUEUE (ESTIMATE ONLY + JBR LOCK)
    * ------------------------------------------------------------------------- */
-  function renderSlitter() {
+  function renderSlitter(scopedJob = null) {
     const f = F();
     const s = f.state;
-    const openJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
-    if (!ui.selectedSlitterJobId && openJobs.length) ui.selectedSlitterJobId = openJobs[0].id;
-    const job = openJobs.find((j) => j.id === ui.selectedSlitterJobId) || openJobs[0] || null;
+    const openJobs = scopedJob ? [scopedJob] : s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    if (!scopedJob && !ui.selectedSlitterJobId && openJobs.length) ui.selectedSlitterJobId = openJobs[0].id;
+    const job = scopedJob || openJobs.find((j) => j.id === ui.selectedSlitterJobId) || openJobs[0] || null;
 
     const activeRuns = s.slitterRuns.filter((r) => r.status === 'in_use');
     const activeBox = activeRuns.length
@@ -636,7 +636,7 @@
     const jobRuns = s.slitterRuns.filter((r) => r.job_id === job.id);
 
     return `${activeBox}
-      <div class="fv2-toolbar" style="margin-bottom:12px">
+      ${scopedJob ? '' : `<div class="fv2-toolbar" style="margin-bottom:12px">
         <div class="fv2-toolbar-left">
           <label style="font-weight:700;font-size:13px">Select Job:</label>
           <select class="fv2-select" style="min-width:300px" onchange="SpgsFactoryV2UI.selectSlitterJob(this.value)">
@@ -647,7 +647,7 @@
               .join('')}
           </select>
         </div>
-      </div>
+      </div>`}
 
       <div class="fv2-card" style="margin-bottom:14px">
         <div class="fv2-card-head">
@@ -713,11 +713,11 @@
   /* -------------------------------------------------------------------------
    * SUB-TAB 5: PACKING & PACKAGES (CONFIRMED ACTUALS + BOX/CRATE/LOOSE)
    * ------------------------------------------------------------------------- */
-  function renderPacking() {
+  function renderPacking(scopedJob = null) {
     const s = F().state;
-    const openJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
-    if (!ui.selectedPackingJobId && openJobs.length) ui.selectedPackingJobId = openJobs[0].id;
-    const job = openJobs.find((j) => j.id === ui.selectedPackingJobId) || openJobs[0] || null;
+    const openJobs = scopedJob ? [scopedJob] : s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    if (!scopedJob && !ui.selectedPackingJobId && openJobs.length) ui.selectedPackingJobId = openJobs[0].id;
+    const job = scopedJob || openJobs.find((j) => j.id === ui.selectedPackingJobId) || openJobs[0] || null;
     if (!job) return '<div class="fv2-empty">No open jobs in Packing queue.</div>';
 
     const runs = s.slitterRuns.filter((r) => r.job_id === job.id && r.status === 'completed');
@@ -728,14 +728,14 @@
     return `
       <div class="fv2-toolbar" style="margin-bottom:12px">
         <div class="fv2-toolbar-left">
-          <label style="font-weight:700;font-size:13px">Select Job:</label>
+          ${scopedJob ? `<b style="font-size:13px;color:#087f83">${escH(job.job_no)} — Packing & Packages</b>` : `<label style="font-weight:700;font-size:13px">Select Job:</label>
           <select class="fv2-select" style="min-width:300px" onchange="SpgsFactoryV2UI.selectPackingJob(this.value)">
             ${openJobs
               .map(
                 (j) => `<option value="${j.id}" ${j.id === job.id ? 'selected' : ''}>${escH(j.job_no)} — ${escH(j.size_label)} ${escH(j.material)} (Actual ${fmtN(j.confirmed_good_rolls)} / Target ${fmtN(j.target_qty)})</option>`
               )
               .join('')}
-          </select>
+          </select>`}
         </div>
         <div class="fv2-toolbar-right">
           <button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.printRollLabelPrompt('${job.id}')">🖨 Print Roll Labels</button>
@@ -846,14 +846,14 @@
   /* -------------------------------------------------------------------------
    * SUB-TAB 6: MULTI-PARTIAL DISPATCH + TOUCH SIGNATURE
    * ------------------------------------------------------------------------- */
-  function renderDispatch() {
+  function renderDispatch(scopedJob = null) {
     const s = F().state;
-    const openJobs = s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
-    if (!ui.selectedDispatchJobId && openJobs.length) {
+    const openJobs = scopedJob ? [scopedJob] : s.jobs.filter((j) => j.job_status !== 'total_job_done' && j.job_status !== 'cancelled');
+    if (!scopedJob && !ui.selectedDispatchJobId && openJobs.length) {
       const withReady = openJobs.find((j) => s.packages.some((p) => p.job_id === j.id && p.status === 'ready'));
       ui.selectedDispatchJobId = (withReady || openJobs[0]).id;
     }
-    const job = openJobs.find((j) => j.id === ui.selectedDispatchJobId) || openJobs[0] || null;
+    const job = scopedJob || openJobs.find((j) => j.id === ui.selectedDispatchJobId) || openJobs[0] || null;
     if (!job) return '<div class="fv2-empty">No open jobs available for dispatch.</div>';
 
     const readyPkgs = s.packages.filter((p) => p.job_id === job.id && p.status === 'ready');
@@ -863,14 +863,14 @@
     return `
       <div class="fv2-toolbar" style="margin-bottom:12px">
         <div class="fv2-toolbar-left">
-          <label style="font-weight:700;font-size:13px">Select Job:</label>
+          ${scopedJob ? `<b style="font-size:13px;color:#087f83">${escH(job.job_no)} — Partial Dispatch</b>` : `<label style="font-weight:700;font-size:13px">Select Job:</label>
           <select class="fv2-select" style="min-width:300px" onchange="SpgsFactoryV2UI.selectDispatchJob(this.value)">
             ${openJobs
               .map(
                 (j) => `<option value="${j.id}" ${j.id === job.id ? 'selected' : ''}>${escH(j.job_no)} — ${escH(j.size_label)} ${escH(j.material)} (Sent ${fmtN(j.dispatched_rolls)} / Target ${fmtN(j.target_qty)})</option>`
               )
               .join('')}
-          </select>
+          </select>`}
         </div>
         <div class="fv2-toolbar-right">
           <button type="button" class="btn green sm" onclick="SpgsFactoryV2UI.openCloseJobModal('${job.id}')">✓ Mark Total Job Done</button>
@@ -1779,11 +1779,11 @@
     } else if (ui.productModalTab === 'flatbed') {
       tabBody = renderOpenProductFlatbedTab(job);
     } else if (ui.productModalTab === 'slitter') {
-      tabBody = renderSlitter();
+      tabBody = renderSlitter(job);
     } else if (ui.productModalTab === 'packing') {
-      tabBody = renderPacking();
+      tabBody = renderPacking(job);
     } else if (ui.productModalTab === 'dispatch') {
-      tabBody = renderDispatch();
+      tabBody = renderDispatch(job);
     }
 
     const tgt = Math.max(1, Number(job.target_qty || 1));
@@ -1813,15 +1813,12 @@
           <div class="fv2-progress-bar"><div class="fv2-progress-fill" style="width:${dspPct}%"></div></div>
         </div>
         <div class="fv2-flow-steps">
-          <div class="fv2-flow-step done" onclick="SpgsFactoryV2UI.setProductModalTab('overview')"><b>1. Job</b>Active</div>
-          <div class="fv2-flow-step ${fbDone ? 'done' : ui.productModalTab === 'flatbed' ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('flatbed')"><b>2. Flatbed</b>${fbDone ? 'Done / Reused' : 'Die-Cut'}</div>
-          <div class="fv2-flow-step ${slDone ? 'done' : ui.productModalTab === 'slitter' ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('slitter')"><b>3. Slitter</b>${slDone ? 'Done' : 'Slit JBR'}</div>
-          <div class="fv2-flow-step ${pkDone ? 'done' : ui.productModalTab === 'packing' ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('packing')"><b>4. Packing</b>${fmtN(pckRolls)} Packed</div>
-          <div class="fv2-flow-step ${dpDone ? 'done' : dspRolls > 0 || ui.productModalTab === 'dispatch' ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('dispatch')"><b>5. Dispatch</b>${fmtN(dspRolls)} Sent</div>
+          <div class="fv2-flow-step ${ui.productModalTab === 'overview' ? 'active' : 'done'}" onclick="SpgsFactoryV2UI.setProductModalTab('overview')"><b>1. Overview</b>Job Summary</div>
+          ${f.hasFactoryPerm('factory_v2_flatbed') ? `<div class="fv2-flow-step ${ui.productModalTab === 'flatbed' ? 'active' : fbDone ? 'done' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('flatbed')"><b>2. Flatbed</b>${fbDone ? 'Done / Reused' : 'Die-Cut & JBR'}</div>` : ''}
+          ${f.hasFactoryPerm('factory_v2_slitter') ? `<div class="fv2-flow-step ${ui.productModalTab === 'slitter' ? 'active' : slDone ? 'done' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('slitter')"><b>3. Slitter</b>${slDone ? 'Done' : 'Slit JBR'}</div>` : ''}
+          ${f.hasFactoryPerm('factory_v2_packing') ? `<div class="fv2-flow-step ${ui.productModalTab === 'packing' ? 'active' : pkDone ? 'done' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('packing')"><b>4. Packing</b>${fmtN(pckRolls)} Packed</div>` : ''}
+          ${f.hasFactoryPerm('factory_v2_dispatch') ? `<div class="fv2-flow-step ${ui.productModalTab === 'dispatch' ? 'active' : dpDone ? 'done' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('dispatch')"><b>5. Dispatch</b>${fmtN(dspRolls)} Sent</div>` : ''}
           <div class="fv2-flow-step ${job.job_status === 'total_job_done' ? 'done' : ''}" onclick="SpgsFactoryV2UI.openCloseJobModal('${job.id}')"><b>6. Done</b>${job.job_status === 'total_job_done' ? 'Closed' : 'Close → GRN'}</div>
-        </div>
-        <div class="fv2-subtabs" style="margin-bottom:12px">
-          ${tabs.map((t) => `<button type="button" class="fv2-subtab ${ui.productModalTab === t.id ? 'active' : ''}" onclick="SpgsFactoryV2UI.setProductModalTab('${t.id}')">${escH(t.label)}</button>`).join('')}
         </div>
         ${!f.canSeeCustomerDemand() ? '<div class="fv2-privacy-banner" style="margin-bottom:10px">🔒 Factory Floor View: Customer names, prices, and payment details are hidden.</div>' : ''}
         ${tabBody}
