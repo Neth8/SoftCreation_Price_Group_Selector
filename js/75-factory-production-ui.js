@@ -1769,12 +1769,6 @@
             <div class="fv2-counter"><small>Dispatched</small><b>${fmtN(job.dispatched_rolls)}</b></div>
             <div class="fv2-counter"><small>Balance</small><b>${fmtN(balance)}</b></div>
           </div>
-          <div class="fv2-actions" style="margin-top:10px">
-            ${f.hasFactoryPerm('factory_v2_flatbed') ? `<button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.setProductModalTab('flatbed')">→ Flatbed & Semi-JBR</button>` : ''}
-            ${f.hasFactoryPerm('factory_v2_slitter') ? `<button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.setProductModalTab('slitter')">→ Slitter</button>` : ''}
-            ${f.hasFactoryPerm('factory_v2_packing') ? `<button type="button" class="btn ghost sm" onclick="SpgsFactoryV2UI.setProductModalTab('packing')">→ Packing & Packages</button>` : ''}
-            ${f.hasFactoryPerm('factory_v2_dispatch') ? `<button type="button" class="btn primary sm" onclick="SpgsFactoryV2UI.setProductModalTab('dispatch')">→ Partial Dispatch</button>` : ''}
-          </div>
         </div>`;
     } else if (ui.productModalTab === 'flatbed') {
       tabBody = renderOpenProductFlatbedTab(job);
@@ -1860,10 +1854,27 @@
         const res = baseOpenProd.apply(this, arguments);
         try {
           ui.activeProductKey = decodeURIComponent(encodedKey || '');
-          if (initialTab) ui.productModalTab = initialTab;
+          ui.productModalTab = initialTab || 'overview';
           const body = document.getElementById('productionProductDetailBody');
-          if (body && !document.getElementById('fv2OpenProductRoot')) {
-            body.insertAdjacentHTML('beforeend', '<div id="fv2OpenProductRoot" class="fv2-shell"></div>');
+          if (body) {
+            const actions = body.querySelector('.actions');
+            if (actions) {
+              const jbrBtn = actions.querySelector('.jbr-in-btn-v1055');
+              if (jbrBtn) {
+                jbrBtn.textContent = 'JBR In (Flatbed & Semi-JBR)';
+                jbrBtn.setAttribute('onclick', "SpgsFactoryV2UI.setProductModalTab('flatbed');document.getElementById('fv2OpenProductRoot')?.scrollIntoView({behavior:'smooth',block:'start'})");
+              }
+              const packBtn = [...actions.querySelectorAll('button')].find((b) =>
+                String(b.getAttribute('onclick') || '').includes('openGroupedPackingV1040')
+              );
+              if (packBtn) {
+                packBtn.textContent = 'Packing & Packages';
+                packBtn.setAttribute('onclick', "SpgsFactoryV2UI.setProductModalTab('packing');document.getElementById('fv2OpenProductRoot')?.scrollIntoView({behavior:'smooth',block:'start'})");
+              }
+            }
+            if (!document.getElementById('fv2OpenProductRoot')) {
+              body.insertAdjacentHTML('beforeend', '<div id="fv2OpenProductRoot" class="fv2-shell"></div>');
+            }
           }
           refreshOpenProductFactoryRoot();
           if (F() && !F().state.loaded) {
