@@ -284,7 +284,7 @@
         <label>Width (mm)<input type="number" min="0.01" step="any" value="${Number(r.width)||206}" oninput="jbrRunEditV1140(${i},'width',this.value)"></label>
         <div class="sc-jbr-readonly-v2026"><span>Die-Cut Length (m)</span><b id="jbrRunLength${i}V2026">${jbrRunFmtV1140(full)} m</b></div>
         <label>Machine Punch Count<input type="number" min="0" step="1" value="${r.count??''}" placeholder="Enter counter" oninput="jbrRunEditV1140(${i},'count',this.value)"></label>
-        <label>Use Now for Slitter (m)<input type="number" min="0" step="any" value="${r.slitNow??''}" placeholder="Full (${jbrRunFmtV1140(full)}m)" oninput="jbrRunEditV1140(${i},'slitNow',this.value)"></label>
+        <label>Use Now for Slitter (m)<div style="display:flex;gap:5px;align-items:center"><input type="number" min="0" step="any" value="${r.slitNow??''}" placeholder="Full (${jbrRunFmtV1140(full)}m)" oninput="jbrRunEditV1140(${i},'slitNow',this.value)"><button type="button" class="btn ghost sm" style="white-space:nowrap;padding:4px 7px;font-size:11px" title="Keep full die-cut roll in Semi stock for Slitter" onclick="jbrRunEditV1140(${i},'slitNow','0');jbrRunRenderV1140()">Keep Full Semi</button></div></label>
       </div>
       <div class="sc-jbr-entry-results-v2026">
         <div><span>Used for This Job</span><b id="jbrRunMeter${i}V2026">${jbrRunFmtV1140(used)} m</b></div>
@@ -369,18 +369,58 @@
     }finally{clearTimeout(timer)}
   }
 
+  function jbrInvalidateCacheV1156(productKey){
+    const prefix=String(productKey||'').trim();
+    if(!prefix)return;
+    for(const k of [...jbrCloudCacheV1055.keys()]){
+      if(k===prefix||k.startsWith(prefix+'::'))jbrCloudCacheV1055.delete(k);
+    }
+  }
+
+  function jbrActiveJobIdsV1156(cleanKey){
+    const g=jbrGroupV1055(encodeURIComponent(cleanKey));
+    const ids=new Set();
+    let earliestTs=Infinity;
+    if(g&&Array.isArray(g.jobs)){
+      g.jobs.forEach(r=>{
+        if(!r||!r.id)return;
+        if(window.pcIsArchivedProductionJobV1130?.(r))return;
+        const st=String(r.status||'');
+        if(['Dispatched','Received','GRN Closed'].includes(st))return;
+        ids.add(String(r.id));
+        if(r.parentRequestId)ids.add(String(r.parentRequestId));
+        const ts=Date.parse(r.createdAt||r.date||'');
+        if(Number.isFinite(ts)&&ts<earliestTs)earliestTs=ts;
+      });
+    }
+    return {ids,earliestTs};
+  }
+
   async function jbrLoadV1055(productKey,force=false){
     const cleanKey=String(productKey||'').trim();
     if(!cleanKey)return [];
-    if(!force && jbrCloudCacheV1055.has(cleanKey))return jbrCloudCacheV1055.get(cleanKey);
+    const {ids:activeIds,earliestTs}=jbrActiveJobIdsV1156(cleanKey);
+    const cacheKey=activeIds.size?`${cleanKey}::${[...activeIds].sort().join(',')}`:cleanKey;
+    if(!force && jbrCloudCacheV1055.has(cacheKey))return jbrCloudCacheV1055.get(cacheKey);
     const rows=await jbrFetchV1055(
       `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&product_key=eq.${encodeURIComponent(cleanKey)}&order=created_at.desc&select=*`
     );
-    // Strict validation: ONLY accept rows whose product_key strictly matches cleanKey and is not empty
+    // Strict validation: product_key must match AND JBR must belong to the current active job(s),
+    // preventing old JBRs from completed/dispatched previous jobs from polluting a new job.
     const data=(Array.isArray(rows)?rows:[])
-      .filter(r => r && r.product_key && String(r.product_key).trim() === cleanKey)
+      .filter(r => {
+        if(!r || !r.product_key || String(r.product_key).trim() !== cleanKey) return false;
+        if(activeIds.size === 0) return true;
+        const srcIds=Array.isArray(r.source_job_ids)?r.source_job_ids.map(x=>String(x)):[];
+        if(srcIds.length>0){
+          return srcIds.some(id=>activeIds.has(id));
+        }
+        // Fallback for legacy rows without source_job_ids: only include if created on/after active job
+        const rowTs=Date.parse(r.created_at||'');
+        return Number.isFinite(earliestTs) && Number.isFinite(rowTs) && rowTs >= (earliestTs - 60000);
+      })
       .map(jbrRowToUiV1055);
-    jbrCloudCacheV1055.set(cleanKey,data);
+    jbrCloudCacheV1055.set(cacheKey,data);
     return data;
   }
 
@@ -440,6 +480,7 @@
             <input id="jbrProductKeyV1055" type="hidden">
 
             <div id="jbrBatchSummaryV1055" class="jbr-summary-v1055"></div>
+            <div id="ejFlatbedProgressHost"></div>
 
             <div id="jbrAddPaneV1055">
               <div class="jbr-entry-card-v1055">
@@ -690,12 +731,13 @@
         method:'POST',headers:{'Content-Type':'application/json','Prefer':'return=representation'},
         body:JSON.stringify(payload)
       });
-      jbrCloudCacheV1055.delete(g.key);
-      if(src.productKey)jbrCloudCacheV1055.delete(src.productKey);
+      jbrInvalidateCacheV1156(g.key);
+      if(src.productKey)jbrInvalidateCacheV1156(src.productKey);
       try{
         if(typeof audit==='function')audit('PRODUCT_JBR_REUSE_SLITTER',`${src.code} -> ${g.size}/${g.material} (${g.layout}) | ${cleanUse}m = ${calc.rolls} rolls | ${cleanLeft}m left`);
       }catch(_){}
       try{if(typeof window.jbrRefreshProductBalanceV1121==='function')await window.jbrRefreshProductBalanceV1121(g.key,true);}catch(_){}
+      try{await window.ejRefreshSemiCache?.(true);}catch(_){}
       try{renderProductionProducts();}catch(_){}
       await jbrRenderListV1055(g);
       toast(`✅ Sent ${cleanUse} m (${money(calc.rolls)} rolls) from ${src.code} to Slitter / Packing!`);
@@ -777,7 +819,7 @@
           body:JSON.stringify({remaining_length_m:cleanRem,updated_at:new Date().toISOString()})
         }
       );
-      jbrCloudCacheV1055.delete(g.key);
+      jbrInvalidateCacheV1156(g.key);
       await jbrRenderListV1055(g);
       toast(cleanRem>0?`✅ ${row.code} remaining die-cut set to ${cleanRem} m for Slitter`:`${row.code} remaining meters cleared`);
     }catch(e){toast(`Update failed: ${e.message}`)}
@@ -927,6 +969,7 @@
       jbrExistingAllocatedV1120=Math.max(0,Number(statsV1120?.actualCut||0));
       jbrCalcV1055();
       await jbrRenderSummaryV1055(g);
+      try{window.ejRenderFlatbedProgressInJbrModal?.(g,statsV1120);}catch(_){}
       try{
         const remList=await jbrLoadRemainingDieCutV2026(g);
         if(remList.length&&$('jbrViewToggleV1055')&&!$('jbrAddPaneV1055')?.hidden){
@@ -960,12 +1003,13 @@
     const machineNote=`[JBR machine readings: shared feed ${jbrJobFeedV2026()} mm, ${jbrRunEntriesV1140.length} JBR(s), total processed ${machine.meters.toFixed(4)} m; original supply length not measured; Packing waste pending]`;
     const note=[userNote,machineNote].filter(Boolean).join('\n');
 
+    const hasSemiRemain=jbrRunEntriesV1140.some(r=>jbrRunRemainSingleV2026(r)>0.5);
     if(!(calc.jbrWidth>0))return toast('Enter JBR width');
-    if(!(calc.jbrLengthM>0))return toast('Enter JBR length');
+    if(!(calc.jbrLengthM>0)&&!hasSemiRemain)return toast('Enter JBR length');
     if(!(calc.labelWidth>0)||!(calc.labelHeight>0))return toast('Enter label width and height');
     if(!(calc.pcsPerRoll>0))return toast('Enter pieces per finished roll');
     if(!(calc.lanes>0))return toast('JBR width cannot produce even one lane for this label width');
-    if(!(calc.labelsPerLane>0))return toast('JBR length / pitch calculation is zero');
+    if(!(calc.labelsPerLane>0)&&!hasSemiRemain)return toast('JBR length / pitch calculation is zero');
     // Run-level quantity validated against combined jumbo capacity below.
 
     const runId='run_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
@@ -1018,11 +1062,11 @@
       }
     }catch(e){
       console.error(e);
-      jbrCloudCacheV1055.delete(g.key);
+      jbrInvalidateCacheV1156(g.key);
       return toast(`JBR run partially/fully failed: ${savedRows.length}/${perJbr.length} saved. Review View JBRs before retrying. ${e.message}`);
     }finally{jbrSaveBusyOct24=false;}
     const saved=savedRows[0];
-    jbrCloudCacheV1055.delete(g.key);
+    jbrInvalidateCacheV1156(g.key);
     const ui=jbrRowToUiV1055(saved);
     try{
       if(typeof audit==='function')audit('PRODUCT_JBR_IN',`${ui.code} | ${g.size}/${g.material} | ${ui.jbrWidth}mm x ${ui.jbrLengthM}m | cut ${actual} rolls`);
@@ -1034,6 +1078,7 @@
         await window.jbrRefreshProductBalanceV1121(g.key,true);
       }
     }catch(e){console.error('JBR production balance refresh',e)}
+    try{await window.ejRefreshSemiCache?.(true);}catch(_){}
     try{renderProductionProducts()}catch(_){}
     try{openProductionProductDetailsV103(encodeURIComponent(g.key))}catch(_){}
     toast(`${savedRows.length} JBRs saved for run. Planned cut: ${money(actual)} rolls. Packing must verify physical output.`);
@@ -1051,7 +1096,7 @@
         `/${JBR_TABLE_V1055}?workspace=eq.${encodeURIComponent(JBR_WORKSPACE_V1056)}&id=eq.${encodeURIComponent(id)}`,
         {method:'DELETE',headers:{'Prefer':'return=minimal'}}
       );
-      jbrCloudCacheV1055.delete(g.key);
+      jbrInvalidateCacheV1156(g.key);
       await jbrRenderListV1055(g);
       try{
         if(typeof window.jbrRefreshProductBalanceV1121==='function'){

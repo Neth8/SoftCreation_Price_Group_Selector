@@ -7,6 +7,12 @@
   let lastRead=0, pending=null, ready=false, lastError='', cache=Object.create(null), progress=Object.create(null);
   const isOpen=()=>!!document.querySelector('#salesorders.active');
   function statusFor(so){return ready?(cache[String(so?.id||'')]||'Unknown'):'Unknown';}
+  window.spgsIsSOStatusReadyV3=function(){return ready;};
+  window.spgsGetCachedSOStatusV3=function(so){
+    if(!so)return 'Unknown';
+    if(so.cancelledAt||so.cancelled_at||['cancelled','canceled'].includes(String(so.status||so.order_status||'').trim().toLowerCase()))return 'Cancelled';
+    return statusFor(so);
+  };
   function renderChips(){
     const host=document.querySelector('#soList91');if(!host)return;
     const byNumber=new Map((state.salesOrders||[]).map(x=>[String(x.soNo||''),x]));
@@ -56,6 +62,9 @@
     if(pending)return pending;
     if(!force&&Date.now()-lastRead<POLL_MS){renderChips();return;}
     pending=(async()=>{
+      const prevReady=ready;
+      const filterActive=!!document.getElementById('soOrderStatus91')?.value;
+      const prevSnap=filterActive?JSON.stringify(cache):'';
       try{
         const detailed=typeof window.spgsGetSalesOrderProgressV3==='function';
         const next=detailed?await window.spgsGetSalesOrderProgressV3():await window.spgsGetSalesOrderStatusesV2();
@@ -67,13 +76,21 @@
         // Never show a stale Fully Sent badge when the verification service fails.
         ready=false;progress=Object.create(null);lastError='Live status check failed: '+String(e?.message||e);
         lastRead=Date.now();console.warn('SPGS live status refresh',e);
-      }finally{pending=null;renderChips();}
+      }finally{
+        pending=null;
+        renderChips();
+        const nowFilter=!!document.getElementById('soOrderStatus91')?.value;
+        if(nowFilter&&isOpen()&&(ready!==prevReady||!prevSnap||JSON.stringify(cache)!==prevSnap)&&typeof window.renderSalesOrders91==='function'){
+          window.renderSalesOrders91();
+        }
+      }
     })();
     return pending;
   }
   function install(){
     if(window.__spgsSoStatusInstalledV3||typeof window.renderSalesOrders91!=='function')return;
     window.__spgsSoStatusInstalledV3=true;
+    window.spgsRefreshSOStatusesV3=refresh;
     const original=window.renderSalesOrders91;
     window.renderSalesOrders91=function(){const r=original.apply(this,arguments);renderChips();void refresh();return r;};
     try{renderSalesOrders91=window.renderSalesOrders91;}catch(_){ }

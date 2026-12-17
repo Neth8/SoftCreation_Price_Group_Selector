@@ -371,10 +371,15 @@
     window.renderSalesOrders91=function(){
       if(!el('soList91'))return baseRenderSalesOrders();
       const all=state.salesOrders||[];
-      const q=(el('soSearch91')?.value||'').toLowerCase();
+      const q=(el('soSearch91')?.value||'').toLowerCase().trim();
       const f=el('soStatus91')?.value||'';
-      resetOnQuery('salesOrder',`${q}|${f}`);
-      const matching=all.filter(x=>currentUser?.role==='admin'||x.ownerUser===currentUser?.username).filter(x=>(!f||x.erpStatus===f)&&[x.soNo,x.customerName,x.sourcePISerial,x.erpSONo,x.customerRef].join(' ').toLowerCase().includes(q));
+      const of=el('soOrderStatus91')?.value||'';
+      const sortMode=el('soSort91')?.value||'added_desc';
+      resetOnQuery('salesOrder',`${q}|${f}|${of}|${sortMode}`);
+      const matching=all.filter(x=>currentUser?.role==='admin'||x.ownerUser===currentUser?.username).filter(x=>(!f||x.erpStatus===f)&&(!of||!window.spgsMatchesSOOrderStatus||window.spgsMatchesSOOrderStatus(x,of))&&[x.soNo,x.customerName,x.sourcePISerial,x.erpSONo,x.customerRef].join(' ').toLowerCase().includes(q));
+      const soTimeAdded=x=>Date.parse(x?.createdAt||x?.date||x?._spgsUpdatedAt||0)||0;
+      const soTimeUpdated=x=>Date.parse(x?._spgsUpdatedAt||x?.updatedAt||x?.createdAt||x?.date||0)||0;
+      matching.sort((x,y)=>sortMode==='updated_desc'?soTimeUpdated(y)-soTimeUpdated(x):sortMode==='added_asc'?soTimeAdded(x)-soTimeAdded(y):soTimeAdded(y)-soTimeAdded(x));
       const info=pageSlice('salesOrder',matching,25);
       state.salesOrders=info.slice;
       try{baseRenderSalesOrders()}finally{state.salesOrders=all}
@@ -407,6 +412,10 @@
   if(poStatus)poStatus.onchange=function(){P.pages.purchaseOrder=1;window.renderPurchaseOrders?.()};
   const soStatus=el('soStatus91');
   if(soStatus)soStatus.onchange=function(){P.pages.salesOrder=1;window.renderSalesOrders91?.()};
+  const soOrderStatus=el('soOrderStatus91');
+  if(soOrderStatus)soOrderStatus.onchange=function(){P.pages.salesOrder=1;if(this.value&&window.spgsIsSOStatusReadyV3&&!window.spgsIsSOStatusReadyV3())window.spgsRefreshSOStatusesV3?.(true);window.renderSalesOrders91?.()};
+  const soSort=el('soSort91');
+  if(soSort)soSort.onchange=function(){P.pages.salesOrder=1;window.renderSalesOrders91?.()};
 
   /* ---------------------------------------------------------------
      Active-view-only refresh. This is the largest realtime performance win:
