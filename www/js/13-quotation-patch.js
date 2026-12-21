@@ -376,7 +376,16 @@
       const of=el('soOrderStatus91')?.value||'';
       const sortMode=el('soSort91')?.value||'added_desc';
       resetOnQuery('salesOrder',`${q}|${f}|${of}|${sortMode}`);
-      const matching=all.filter(x=>currentUser?.role==='admin'||x.ownerUser===currentUser?.username).filter(x=>(!f||x.erpStatus===f)&&(!of||!window.spgsMatchesSOOrderStatus||window.spgsMatchesSOOrderStatus(x,of))&&[x.soNo,x.customerName,x.sourcePISerial,x.erpSONo,x.customerRef].join(' ').toLowerCase().includes(q));
+      const visibleFn=typeof window.soVisible91==='function'?window.soVisible91:(x=>currentUser?.role==='admin'||x.ownerUser===currentUser?.username);
+      const matching=all.filter(visibleFn).filter(x=>{
+        if(!x)return false;
+        if(f&&x.erpStatus!==f)return false;
+        if(of&&window.spgsMatchesSOOrderStatus&&!window.spgsMatchesSOOrderStatus(x,of))return false;
+        if(!q)return true;
+        const lineText=(Array.isArray(x.lines)?x.lines:[]).map(l=>l?`${l.desc||''} ${l.size||''} ${l.material||''} ${l.layout||''} ${l.itemId||''}`:'').join(' ');
+        const delivText=(Array.isArray(x.deliveries)?x.deliveries:[]).map(d=>d?`${d.name||''} ${d.line1||''} ${d.contact1||''} ${d.deliveryOrderNo||''}`:'').join(' ');
+        return [x.id,x.soNo,x.customerName,x.customerPhone,x.sourcePISerial,x.erpSONo,x.customerRef,x.note,x.portalSource,x.invoiceNo,x.invoice_no,x.courierTrackingNo,x.trackingNo,delivText,lineText].filter(Boolean).join(' ').toLowerCase().includes(q);
+      });
       const soTimeAdded=x=>Date.parse(x?.createdAt||x?.date||x?._spgsUpdatedAt||0)||0;
       const soTimeUpdated=x=>Date.parse(x?._spgsUpdatedAt||x?.updatedAt||x?.createdAt||x?.date||0)||0;
       matching.sort((x,y)=>sortMode==='updated_desc'?soTimeUpdated(y)-soTimeUpdated(x):sortMode==='added_asc'?soTimeAdded(x)-soTimeAdded(y):soTimeAdded(y)-soTimeAdded(x));
