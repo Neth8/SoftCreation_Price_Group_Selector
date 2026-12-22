@@ -674,10 +674,28 @@
       throw new Error('Sales Order has no delivery customer');
     }
 
-    const result=await rpcV1072(
-      'softcreation_upsert_sales_order',
-      {p_payload:payload}
-    );
+    let result;
+    try{
+      result=await rpcV1072(
+        'softcreation_upsert_sales_order',
+        {p_payload:payload}
+      );
+    }catch(err){
+      const msg=String(err?.message||err||'');
+      if(/softcreation_sales_order_deliveries_delivery_order_no_key|duplicate key value/i.test(msg)){
+        const suffix=String(so?.id||'').replace(/[^a-zA-Z0-9]/g,'').slice(-4).toUpperCase()||String(Date.now()).slice(-4);
+        const fallbackPayload={
+          ...payload,
+          sales_order_no:`${payload.sales_order_no}-${suffix}`
+        };
+        result=await rpcV1072(
+          'softcreation_upsert_sales_order',
+          {p_payload:fallbackPayload}
+        );
+      }else{
+        throw err;
+      }
+    }
 
     saveSOPrintStateV1072(
       so,
